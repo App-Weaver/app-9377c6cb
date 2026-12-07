@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { pointsForDifficulty, SUBTASK_POINTS } from "@/lib/game";
-import { HttpError, isUuid, str, withUser, readJson } from "@/lib/state";
+import { HttpError, isUuid, parseSchedule, str, withUser, readJson } from "@/lib/state";
 
 const MAX_CHORES = 300;
 
@@ -16,37 +16,39 @@ export const POST = withUser(async (user, request) => {
     const titles = body.subtasks.slice(0, 12).map((t, i) => str(t, 120, `Sub-task ${i + 1}`));
     if (titles.length === 0) throw new HttpError(400, "Add at least one sub-task.");
     if (count + titles.length > MAX_CHORES) throw new HttpError(400, "You have reached the chore limit.");
-    const [parent] = await sql`SELECT recurrence FROM chores WHERE id = ${parentId} AND user_id = ${user.id} AND parent_id IS NULL`;
+    const [parent] = await sql`SELECT recurrence, weekday FROM chores WHERE id = ${parentId} AND user_id = ${user.id} AND parent_id IS NULL`;
     if (!parent) throw new HttpError(404, "Parent chore not found.");
     await sql`
-      INSERT INTO chores (user_id, parent_id, title, difficulty, points, recurrence)
-      SELECT ${user.id}, ${parentId}, t, 1, ${SUBTASK_POINTS}, ${parent.recurrence}
+      INSERT INTO chores (user_id, parent_id, title, difficulty, points, recurrence, weekday)
+      SELECT ${user.id}, ${parentId}, t, 1, ${SUBTASK_POINTS}, ${parent.recurrence}, ${parent.weekday}
       FROM unnest(${titles}::text[]) AS t`;
     return null;
   }
 
   const title = str(body.title, 120, "Title");
   const notes = str(body.notes, 500, "Notes", { required: false });
-  const recurrence = body.recurrence === "daily" ? "daily" : "once";
+  const schedule = parseSchedule(body);
   const difficulty = Number(body.difficulty);
   if (![1, 2, 3, 4].includes(difficulty)) throw new HttpError(400, "Pick a difficulty.");
   if (count >= MAX_CHORES) throw new HttpError(400, "You have reached the chore limit.");
 
   let parentId: string | null = null;
   let points: number = pointsForDifficulty(difficulty);
-  let rec: string = recurrence;
+  let rec: string = schedule.recurrence;
+  let weekday: number | null = schedule.weekday;
   if (body.parentId) {
     parentId = str(body.parentId, 64, "Parent chore");
     if (!isUuid(parentId)) throw new HttpError(400, "Invalid parent chore.");
-    const [parent] = await sql`SELECT recurrence FROM chores WHERE id = ${parentId} AND user_id = ${user.id} AND parent_id IS NULL`;
+    const [parent] = await sql`SELECT recurrence, weekday FROM chores WHERE id = ${parentId} AND user_id = ${user.id} AND parent_id IS NULL`;
     if (!parent) throw new HttpError(404, "Parent chore not found.");
     points = SUBTASK_POINTS;
     rec = parent.recurrence;
+    weekday = parent.weekday;
   }
 
   const [row] = await sql`
-    INSERT INTO chores (user_id, parent_id, title, notes, difficulty, points, recurrence)
-    VALUES (${user.id}, ${parentId}, ${title}, ${notes}, ${parentId ? 1 : difficulty}, ${points}, ${rec})
+    INSERT INTO chores (user_id, parent_id, title, notes, difficulty, points, recurrence, weekday)
+    VALUES (${user.id}, ${parentId}, ${title}, ${notes}, ${parentId ? 1 : difficulty}, ${points}, ${rec}, ${weekday})
     RETURNING id`;
   return { createdId: row.id };
 });

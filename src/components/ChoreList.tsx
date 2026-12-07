@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { DIFFICULTIES, type AppState, type Chore } from "@/lib/game";
+import { DIFFICULTIES, WEEKDAYS, type AppState, type Chore, type Recurrence } from "@/lib/game";
 import { api } from "./api";
 import type { Actions } from "./PurrApp";
 
@@ -18,6 +18,10 @@ export default function ChoreList({ state, actions }: Props) {
   const once = top.filter((c) => c.recurrence === "once" && !c.done);
   const doneOnce = top.filter((c) => c.recurrence === "once" && c.done);
   const dailyDone = daily.filter((c) => c.done).length;
+  const weekly = top
+    .filter((c) => c.recurrence === "weekly")
+    .sort((a, b) => Number(a.done) - Number(b.done) || (a.daysUntilDue ?? 7) - (b.daysUntilDue ?? 7));
+  const weeklyDueToday = weekly.filter((c) => c.daysUntilDue === 0 && !c.done).length;
 
   async function toggle(chore: Chore) {
     if (chore.done) {
@@ -52,6 +56,7 @@ export default function ChoreList({ state, actions }: Props) {
             <p className="text-xs font-bold uppercase tracking-wide text-orange-900/50">Today</p>
             <p className="font-extrabold text-orange-950">
               {state.profile.completedToday} chore{state.profile.completedToday === 1 ? "" : "s"} done · {dailyDone}/{daily.length} dailies
+              {weeklyDueToday > 0 && ` · ${weeklyDueToday} weekly due`}
             </p>
           </div>
           <button className="btn-primary" onClick={() => { setAdding((a) => !a); setEditing(null); }}>
@@ -74,6 +79,11 @@ export default function ChoreList({ state, actions }: Props) {
         {daily.length > 0 && (
           <Section title="Daily routine" hint="Resets every midnight">
             {daily.map((c) => <ChoreRow key={c.id} chore={c} {...rowProps} />)}
+          </Section>
+        )}
+        {weekly.length > 0 && (
+          <Section title="Weekly" hint="Resets on its day each week">
+            {weekly.map((c) => <ChoreRow key={c.id} chore={c} {...rowProps} />)}
           </Section>
         )}
         {once.length > 0 && (
@@ -151,6 +161,18 @@ function ChoreRow({ chore, actions, onToggle, onEdit, subsOf, expanded, setExpan
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">🪙 {chore.points}</span>
               <span className="rounded-full bg-orange-100 px-2 py-0.5 text-orange-800">{diff?.label}</span>
               {chore.recurrence === "daily" && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">Daily</span>}
+              {chore.recurrence === "weekly" && chore.weekday !== null && (
+                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-indigo-800">Every {WEEKDAYS[chore.weekday]}</span>
+              )}
+              {chore.recurrence === "weekly" && !chore.parentId && (
+                chore.done ? (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800">Done this week</span>
+                ) : chore.daysUntilDue === 0 ? (
+                  <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-700">Due today</span>
+                ) : chore.daysUntilDue !== null ? (
+                  <span className="rounded-full bg-orange-50 px-2 py-0.5 text-orange-800/70">Due in {chore.daysUntilDue} day{chore.daysUntilDue === 1 ? "" : "s"}</span>
+                ) : null
+              )}
               {subs.length > 0 && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">{subsDone}/{subs.length} steps</span>}
             </div>
           </button>
@@ -273,14 +295,15 @@ function ChoreForm({ actions, chore, onDone }: { actions: Actions; chore?: Chore
   const [title, setTitle] = useState(chore?.title ?? "");
   const [notes, setNotes] = useState(chore?.notes ?? "");
   const [difficulty, setDifficulty] = useState(chore?.difficulty ?? 2);
-  const [recurrence, setRecurrence] = useState<"once" | "daily">(chore?.recurrence ?? "once");
+  const [recurrence, setRecurrence] = useState<Recurrence>(chore?.recurrence ?? "once");
+  const [weekday, setWeekday] = useState<number>(chore?.weekday ?? new Date().getDay());
   const [busy, setBusy] = useState(false);
   const isSub = Boolean(chore?.parentId);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const body = { title, notes, difficulty, recurrence };
+    const body = { title, notes, difficulty, recurrence, ...(recurrence === "weekly" ? { weekday } : {}) };
     const res = chore ? await actions.call(`/api/chores/${chore.id}`, "PATCH", body) : await actions.call("/api/chores", "POST", body);
     setBusy(false);
     if (res) {
@@ -311,18 +334,38 @@ function ChoreForm({ actions, chore, onDone }: { actions: Actions; chore?: Chore
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {(["once", "daily"] as const).map((r) => (
+          <div className="grid grid-cols-3 gap-1.5">
+            {(["once", "daily", "weekly"] as const).map((r) => (
               <button
                 type="button"
                 key={r}
                 onClick={() => setRecurrence(r)}
                 className={`rounded-xl px-3 py-1.5 text-sm font-bold ${recurrence === r ? "bg-sky-500 text-white" : "bg-sky-50 text-sky-900"}`}
               >
-                {r === "once" ? "One-off" : "Every day"}
+                {r === "once" ? "One-off" : r === "daily" ? "Every day" : "Weekly"}
               </button>
             ))}
           </div>
+          {recurrence === "weekly" && (
+            <div role="radiogroup" aria-label="Day of the week">
+              <p className="mb-1 text-xs font-bold uppercase tracking-wide text-orange-900/50">Repeat every</p>
+              <div className="grid grid-cols-7 gap-1">
+                {WEEKDAYS.map((d, i) => (
+                  <button
+                    type="button"
+                    key={d}
+                    role="radio"
+                    aria-checked={weekday === i}
+                    aria-label={d}
+                    onClick={() => setWeekday(i)}
+                    className={`rounded-lg py-1.5 text-xs font-bold ${weekday === i ? "bg-indigo-500 text-white" : "bg-indigo-50 text-indigo-900"}`}
+                  >
+                    {d.slice(0, 3)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
       <textarea className="input min-h-16 text-sm" placeholder="Notes (optional)" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />

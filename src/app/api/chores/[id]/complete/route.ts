@@ -12,8 +12,9 @@ export const POST = withUser(async (user, _request, params) => {
     c AS (
       UPDATE chores SET completed_at = now(), last_completed_on = (SELECT d FROM today)
       WHERE id = ${id} AND user_id = ${user.id}
-        AND CASE WHEN recurrence = 'daily'
-          THEN last_completed_on IS DISTINCT FROM (SELECT d FROM today)
+        AND CASE recurrence
+          WHEN 'daily' THEN last_completed_on IS DISTINCT FROM (SELECT d FROM today)
+          WHEN 'weekly' THEN last_completed_on IS NULL OR last_completed_on < (SELECT d FROM today) - ((EXTRACT(DOW FROM (SELECT d FROM today))::int - weekday + 7) % 7)
           ELSE completed_at IS NULL END
       RETURNING id, points
     ),
@@ -46,8 +47,9 @@ export const DELETE = withUser(async (user, _request, params) => {
     c AS (
       UPDATE chores SET completed_at = NULL, last_completed_on = NULL
       WHERE id = ${id} AND user_id = ${user.id}
-        AND CASE WHEN recurrence = 'daily'
-          THEN last_completed_on = (SELECT d FROM today)
+        AND CASE recurrence
+          WHEN 'daily' THEN last_completed_on = (SELECT d FROM today)
+          WHEN 'weekly' THEN last_completed_on >= (SELECT d FROM today) - ((EXTRACT(DOW FROM (SELECT d FROM today))::int - weekday + 7) % 7)
           ELSE completed_at IS NOT NULL END
       RETURNING id, points
     ),

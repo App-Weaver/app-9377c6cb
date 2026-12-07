@@ -9,6 +9,11 @@ export const DIFFICULTIES = [
 
 export const SUBTASK_POINTS = 2;
 
+export type Recurrence = "once" | "daily" | "weekly";
+
+/** Indexed like JavaScript's Date#getDay() and Postgres EXTRACT(DOW): 0 = Sunday. */
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
 export function pointsForDifficulty(level: number) {
   return DIFFICULTIES.find((d) => d.level === level)?.points ?? 10;
 }
@@ -106,7 +111,11 @@ export type Chore = {
   notes: string;
   difficulty: number;
   points: number;
-  recurrence: "once" | "daily";
+  recurrence: Recurrence;
+  /** Day of week for weekly chores (0 = Sunday). */
+  weekday: number | null;
+  /** Weekly chores: days until the chosen day comes around (0 = today). */
+  daysUntilDue: number | null;
   done: boolean;
   createdAt: string;
 };

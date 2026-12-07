@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getSessionUser, type SessionUser } from "@/lib/auth/server";
-import { decayMeters, type AppState, type Chore, type HabitatToy, type Profile } from "@/lib/game";
+import { decayMeters, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
 
 type ProfileRow = {
   user_id: string;
@@ -72,9 +72,13 @@ export async function loadState(user: SessionUser): Promise<AppState> {
   const p = await syncProfile(user.id);
   const [choreRows, invRows, ownedRows, statRows, toyRows] = (await Promise.all([
     sql`
-      SELECT id, parent_id, title, notes, difficulty, points, recurrence, created_at,
-        CASE WHEN recurrence = 'daily'
-          THEN last_completed_on IS NOT NULL AND last_completed_on = (now() AT TIME ZONE ${p.timezone})::date
+      WITH today AS (SELECT (now() AT TIME ZONE ${p.timezone})::date AS d)
+      SELECT id, parent_id, title, notes, difficulty, points, recurrence, weekday, created_at,
+        CASE WHEN recurrence = 'weekly' AND weekday IS NOT NULL
+          THEN (weekday - EXTRACT(DOW FROM (SELECT d FROM today))::int + 7) % 7 END AS days_until_due,
+        CASE recurrence
+          WHEN 'daily' THEN last_completed_on IS NOT NULL AND last_completed_on = (SELECT d FROM today)
+          WHEN 'weekly' THEN last_completed_on IS NOT NULL AND last_completed_on >= (SELECT d FROM today) - ((EXTRACT(DOW FROM (SELECT d FROM today))::int - weekday + 7) % 7)
           ELSE completed_at IS NOT NULL END AS done
       FROM chores WHERE user_id = ${user.id}
       ORDER BY created_at ASC`,
@@ -108,7 +112,9 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     notes: String(r.notes ?? ""),
     difficulty: Number(r.difficulty),
     points: Number(r.points),
-    recurrence: r.recurrence === "daily" ? "daily" : "once",
+    recurrence: r.recurrence === "daily" || r.recurrence === "weekly" ? r.recurrence : "once",
+    weekday: r.weekday === null || r.weekday === undefined ? null : Number(r.weekday),
+    daysUntilDue: r.days_until_due === null || r.days_until_due === undefined ? null : Number(r.days_until_due),
     done: Boolean(r.done),
     createdAt: new Date(String(r.created_at)).toISOString(),
   }));
@@ -165,6 +171,17 @@ export function str(v: unknown, max: number, field: string, { required = true } 
   if (required && !t) throw new HttpError(400, `${field} is required.`);
   if (t.length > max) throw new HttpError(400, `${field} must be at most ${max} characters.`);
   return t;
+}
+
+/** Validates a chore schedule: one-off, daily, or weekly on a chosen day (0 = Sunday). */
+export function parseSchedule(body: Record<string, unknown>): { recurrence: Recurrence; weekday: number | null } {
+  if (body.recurrence === "daily") return { recurrence: "daily", weekday: null };
+  if (body.recurrence === "weekly") {
+    const weekday = Number(body.weekday);
+    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) throw new HttpError(400, "Pick a day of the week.");
+    return { recurrence: "weekly", weekday };
+  }
+  return { recurrence: "once", weekday: null };
 }
 
 export function isUuid(v: string) {

@@ -72,4 +72,12 @@ export const migrations = [
       `CREATE INDEX IF NOT EXISTS habitat_toys_user_idx ON habitat_toys (user_id, created_at)`,
     ],
   },
+  {
+    id: "003_weekly_chores",
+    statements: [
+      `ALTER TABLE chores DROP CONSTRAINT IF EXISTS chores_recurrence_check`,
+      `ALTER TABLE chores ADD CONSTRAINT chores_recurrence_check CHECK (recurrence IN ('once', 'daily', 'weekly'))`,
+      `ALTER TABLE chores ADD COLUMN IF NOT EXISTS weekday smallint CHECK (weekday BETWEEN 0 AND 6)`,
+    ],
+  },
 ];
