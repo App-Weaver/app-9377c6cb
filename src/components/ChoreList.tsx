@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DIFFICULTIES, PRIORITIES, WEEKDAYS, type AppState, type Chore, type ChoreCategory, type Recurrence } from "@/lib/game";
 import { api } from "./api";
 import type { Actions } from "./PurrApp";
@@ -665,6 +665,12 @@ function DragHandle({ label, dragging, ...h }: HandleProps) {
 }
 
 /** Pointer-event drag-and-drop list (mouse, touch and pen) with arrow-key fallback. */
+/** Where an element sits on screen, ignoring any slide or drag offset applied to it. */
+function naturalTop(el: HTMLElement) {
+  const t = getComputedStyle(el).transform;
+  return el.getBoundingClientRect().top - (t && t !== "none" ? new DOMMatrix(t).m42 : 0);
+}
+
 function SortableList<T extends { key: string }>({
   items,
   label,
@@ -696,7 +702,33 @@ function SortableList<T extends { key: string }>({
     return next;
   }
 
-  const [drag] = useState(() => ({ keys: null as string[] | null, cancelPress: null as (() => void) | null }));
+  const [drag] = useState(() => ({ keys: null as string[] | null, cancelPress: null as (() => void) | null, grabY: 0, lastY: 0, startTop: 0 }));
+  const layoutRef = useRef({ order: "", tops: new Map<string, number>() });
+
+  /** Pins the lifted chore under the finger, wherever its slot in the list currently is. */
+  function follow(key: string) {
+    const el = els.get(key);
+    if (!el) return;
+    el.style.transform = `translateY(${drag.startTop + drag.lastY - drag.grabY - naturalTop(el)}px)`;
+  }
+
+  // Slide chores to their new places whenever the order changes.
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    const order = keys.join();
+    const changed = order !== layout.order;
+    layout.order = order;
+    for (const k of keys) {
+      const el = els.get(k);
+      if (!el) continue;
+      const prev = layout.tops.get(k);
+      layout.tops.set(k, el.offsetTop);
+      if (k === dragKey) follow(k);
+      else if (changed && prev !== undefined && prev !== el.offsetTop) {
+        el.animate([{ transform: `translateY(${prev - el.offsetTop}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+      }
+    }
+  });
 
   useEffect(() => {
     if (!dragKey) return;
@@ -710,12 +742,19 @@ function SortableList<T extends { key: string }>({
         if (e.clientY < r.top + 40) scroller.scrollBy(0, -8);
         else if (e.clientY > r.bottom - 40) scroller.scrollBy(0, 8);
       }
+      drag.lastY = e.clientY;
+      follow(dragKey);
+      // Compare against where neighbours are settling, not where their slide animation has them right now.
+      const slot = (k: string) => {
+        const el = els.get(k);
+        return el ? { top: naturalTop(el), height: el.offsetHeight } : null;
+      };
       const target = current.findIndex((k) => {
-        const r = els.get(k)?.getBoundingClientRect();
-        return k !== dragKey && r && e.clientY >= r.top && e.clientY <= r.bottom;
+        const r = slot(k);
+        return k !== dragKey && r && e.clientY >= r.top && e.clientY <= r.top + r.height;
       });
       if (target < 0) return;
-      const r = els.get(current[target])!.getBoundingClientRect();
+      const r = slot(current[target])!;
       const from = current.indexOf(dragKey);
       // Only swap once the pointer passes the middle of the neighbour, to avoid jitter.
       if ((target > from && e.clientY < r.top + r.height / 2) || (target < from && e.clientY > r.top + r.height / 2)) return;
@@ -728,6 +767,13 @@ function SortableList<T extends { key: string }>({
       const next = drag.keys;
       drag.keys = null;
       reorderActive = false;
+      // Settle the lifted chore into its slot.
+      const el = els.get(dragKey);
+      if (el) {
+        const offset = el.style.transform;
+        el.style.transform = "";
+        if (offset) el.animate([{ transform: offset }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+      }
       setDragKey(null);
       // The release shouldn't also tick or open the chore it lands on.
       const swallow = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); };
@@ -765,6 +811,9 @@ function SortableList<T extends { key: string }>({
       const timer = setTimeout(() => {
         cancel();
         reorderActive = true;
+        const el = els.get(key);
+        drag.grabY = drag.lastY = y0;
+        drag.startTop = el ? naturalTop(el) : 0;
         drag.keys = pending;
         setOrder(pending);
         setDragKey(key);
@@ -802,7 +851,7 @@ function SortableList<T extends { key: string }>({
           }}
           onContextMenu={(e) => { if (dragKey || drag.cancelPress) e.preventDefault(); }}
           style={{ WebkitTouchCallout: "none" }}
-          className={`transition-shadow ${dragKey === k ? "relative z-10 scale-[1.02] rounded-2xl shadow-xl ring-2 ring-accent/40" : ""}`}
+          className={`rounded-2xl transition-[scale,box-shadow] duration-150 ease-out ${dragKey === k ? "relative z-10 scale-[1.04] shadow-2xl ring-2 ring-accent/40" : ""}`}
         >
           {render(byKey.get(k)!, handleFor(k))}
         </li>

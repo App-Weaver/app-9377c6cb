@@ -803,7 +803,6 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {f.emoji}
           </span>
         ))}
-        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it · drag a wand toy · drag furniture to rearrange</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2">
@@ -868,12 +867,12 @@ function Meter({ label, icon, value, color, hint }: { label: string; icon: strin
   const low = value < 30;
   return (
     <div className={`card p-2.5 ${low ? "ring-2 ring-rose-300" : ""}`}>
-      <div className="flex items-center justify-between text-xs font-bold">
-        <span>{icon} {label}</span>
-        <span className={low ? "text-rose-600" : "text-orange-900/60"}>{hint ?? `${value}%`}</span>
-      </div>
-      <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-orange-100" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
-        <div className={`h-full rounded-full ${color} transition-all duration-700`} style={{ width: `${value}%` }} />
+      <p className="truncate whitespace-nowrap text-xs font-bold">{icon} {label}</p>
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-orange-100" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+          <div className={`h-full rounded-full ${color} transition-all duration-700`} style={{ width: `${value}%` }} />
+        </div>
+        <span className={`shrink-0 whitespace-nowrap text-[11px] font-bold ${low ? "text-rose-600" : "text-orange-900/60"}`}>{hint ?? `${value}%`}</span>
       </div>
     </div>
   );
