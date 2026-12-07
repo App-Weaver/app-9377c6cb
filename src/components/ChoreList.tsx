@@ -7,6 +7,13 @@ import type { Actions } from "./PurrApp";
 
 type Props = { state: AppState; actions: Actions };
 
+/** Hold this long (without moving) to pick a chore up and drag it. */
+const LONG_PRESS_MS = 400;
+/** True while a chore is being dragged, so swipes and clicks stand down. */
+let reorderActive = false;
+/** Pointer-down events already claimed by a nested list, so the outer list ignores them. */
+const claimedPresses = new WeakSet<Event>();
+
 /** A list entry: a single chore, or a stack of chores that must be done in order. */
 type Unit = { key: string; stackId: string | null; chores: Chore[]; priority: number; order: number | null; done: boolean; due: number; created: string };
 
@@ -151,7 +158,7 @@ export default function ChoreList({ state, actions }: Props) {
           </Section>
         )}
         {top.length > 0 && (
-          <p className="text-center text-xs text-orange-900/50">Tip: swipe a chore right to complete it, or left to edit. Drag ⠿ to reorder.</p>
+          <p className="text-center text-xs text-orange-900/50">Tip: swipe a chore right to complete it, or left to edit. Long-press a chore, then drag it to reorder.</p>
         )}
       </div>
     </div>
@@ -195,26 +202,64 @@ type RowProps = RowBase & {
 };
 
 function StackCard({ unit, handle, rowProps }: { unit: Unit; handle?: HandleProps; rowProps: RowBase }) {
+  const [open, setOpen] = useState(false);
   const doneCount = unit.chores.filter((c) => c.done).length;
+  const currentIdx = Math.max(0, unit.chores.findIndex((c) => !c.done));
+  const hidden = unit.chores.length - 1;
   return (
-    <div className="rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/60 p-2">
+    <div onPointerDown={handle?.onPointerDown} className="rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/60 p-2">
       <div className="mb-2 flex items-center gap-2 px-1">
         {handle && <DragHandle {...handle} />}
         <p className="flex-1 text-xs font-extrabold uppercase tracking-wide text-violet-900/70">📚 Stack · do in order</p>
         <span className="text-xs font-bold text-violet-900/60">{doneCount}/{unit.chores.length} done</span>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="rounded-full px-2 py-0.5 text-xs font-bold text-violet-800 hover:bg-violet-100"
+        >
+          {open ? "Collapse ▴" : `Show all ${unit.chores.length} ▾`}
+        </button>
       </div>
-      <ul className="space-y-2">
-        <SortableList
-          items={unit.chores.map((c) => ({ ...c, key: c.id }))}
-          label={(c) => c.title}
-          onReorder={(ids) => rowProps.actions.call("/api/chores/reorder", "POST", { stackId: unit.stackId, ids })}
-          render={(c, h) => {
-            const i = unit.chores.findIndex((x) => x.id === c.id);
-            const blocker = unit.chores.slice(0, i).find((x) => !x.done);
-            return <ChoreRow chore={c} handle={h} lockedBy={c.done ? undefined : blocker?.title} step={i + 1} {...rowProps} />;
-          }}
-        />
-      </ul>
+      {open ? (
+        <ul className="space-y-2">
+          <SortableList
+            items={unit.chores.map((c) => ({ ...c, key: c.id }))}
+            label={(c) => c.title}
+            onReorder={(ids) => rowProps.actions.call("/api/chores/reorder", "POST", { stackId: unit.stackId, ids })}
+            render={(c, h) => {
+              const i = unit.chores.findIndex((x) => x.id === c.id);
+              const blocker = unit.chores.slice(0, i).find((x) => !x.done);
+              return <ChoreRow chore={c} handle={h} lockedBy={c.done ? undefined : blocker?.title} step={i + 1} {...rowProps} />;
+            }}
+          />
+        </ul>
+      ) : (
+        <div>
+          <div className="relative">
+            {/* the rest of the stack, tucked behind the current chore */}
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label={`Show all ${unit.chores.length} chores in this stack`}
+              className="absolute inset-0 z-0"
+            >
+              {hidden > 1 && <span aria-hidden className="absolute inset-x-6 -bottom-4 top-6 rounded-2xl bg-violet-100 shadow-sm ring-1 ring-violet-200" />}
+              <span aria-hidden className="absolute inset-x-3 -bottom-2 top-3 rounded-2xl bg-white shadow ring-1 ring-violet-200" />
+            </button>
+            <div className="relative z-[1]">
+              <ChoreRow chore={unit.chores[currentIdx]} step={currentIdx + 1} {...rowProps} />
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="mt-5 block w-full text-center text-[11px] font-bold text-violet-900/60 hover:text-violet-900"
+          >
+            +{hidden} more in this stack · tap to expand
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -239,6 +284,10 @@ function ChoreRow({ chore, actions, onToggle: toggleChore, onEdit, subsOf, expan
       <div className={`absolute inset-0 -z-0 ${swipe.dx > 0 ? (chore.done ? "bg-orange-400" : "bg-emerald-500") : swipe.dx < 0 ? "bg-plum" : ""}`} style={{ zIndex: 0 }} />
       <div
         {...swipe.handlers}
+        onPointerDown={(e) => {
+          swipe.handlers.onPointerDown(e);
+          handle?.onPointerDown(e);
+        }}
         style={{ transform: `translateX(${swipe.dx}px)`, touchAction: "pan-y", zIndex: 1 }}
         className={`relative ${swipe.dragging ? "" : "transition-transform"} card select-none p-3 ${chore.done ? "bg-orange-50/90" : ""}`}
       >
@@ -543,6 +592,12 @@ function useSwipe({ onRight, onLeft }: { onRight: () => void; onLeft: () => void
       onPointerMove: (e: React.PointerEvent) => {
         const s = start.current;
         if (!s || s.id !== e.pointerId) return;
+        if (reorderActive) {
+          start.current = null;
+          setDragging(false);
+          setDx(0);
+          return;
+        }
         const mx = e.clientX - s.x;
         const my = e.clientY - s.y;
         if (!s.locked) {
@@ -592,9 +647,13 @@ function DragHandle({ label, dragging, ...h }: HandleProps) {
     <button
       type="button"
       {...h}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        h.onPointerDown(e);
+      }}
       onClick={(e) => e.stopPropagation()}
-      aria-label={`Reorder ${label}. Drag, or use arrow keys.`}
-      title="Drag to reorder"
+      aria-label={`Reorder ${label}. Long-press and drag, or use arrow keys.`}
+      title="Long-press and drag to reorder"
       style={{ touchAction: "none" }}
       className={`-ml-1 mt-0.5 flex h-7 w-5 shrink-0 select-none items-center justify-center rounded-md text-base leading-none text-orange-900/35 hover:bg-orange-100 hover:text-orange-900/70 ${
         dragging ? "cursor-grabbing bg-orange-100" : "cursor-grab"
@@ -637,7 +696,7 @@ function SortableList<T extends { key: string }>({
     return next;
   }
 
-  const [drag] = useState(() => ({ keys: null as string[] | null }));
+  const [drag] = useState(() => ({ keys: null as string[] | null, cancelPress: null as (() => void) | null }));
 
   useEffect(() => {
     if (!dragKey) return;
@@ -663,17 +722,26 @@ function SortableList<T extends { key: string }>({
       drag.keys = moveTo(dragKey, target, current);
       setOrder(drag.keys);
     };
+    // Keep the page from scrolling under a finger that is dragging a chore.
+    const noScroll = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
     const up = () => {
       const next = drag.keys;
       drag.keys = null;
+      reorderActive = false;
       setDragKey(null);
+      // The release shouldn't also tick or open the chore it lands on.
+      const swallow = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 100);
       if (next) void commit(next);
     };
     window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("touchmove", noScroll, { passive: false });
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
       window.removeEventListener("pointermove", move);
+      window.removeEventListener("touchmove", noScroll);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
     };
@@ -682,13 +750,37 @@ function SortableList<T extends { key: string }>({
   const handleFor = (key: string): HandleProps => ({
     label: label(byKey.get(key)!),
     dragging: dragKey === key,
+    // A long press picks the chore up; moving or lifting the finger first leaves it for swipes, taps and scrolling.
     onPointerDown: (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      e.stopPropagation();
-      e.preventDefault();
-      drag.keys = keys;
-      setOrder(keys);
-      setDragKey(key);
+      if (claimedPresses.has(e.nativeEvent)) return;
+      claimedPresses.add(e.nativeEvent);
+      drag.cancelPress?.();
+      const { pointerId, clientX: x0, clientY: y0 } = e;
+      const pending = keys;
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId === pointerId && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) cancel();
+      };
+      const onEnd = (ev: PointerEvent) => { if (ev.pointerId === pointerId) cancel(); };
+      const timer = setTimeout(() => {
+        cancel();
+        reorderActive = true;
+        drag.keys = pending;
+        setOrder(pending);
+        setDragKey(key);
+        navigator.vibrate?.(20);
+      }, LONG_PRESS_MS);
+      function cancel() {
+        clearTimeout(timer);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onEnd);
+        window.removeEventListener("pointercancel", onEnd);
+        if (drag.cancelPress === cancel) drag.cancelPress = null;
+      }
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+      drag.cancelPress = cancel;
     },
     onKeyDown: (e) => {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
@@ -708,6 +800,8 @@ function SortableList<T extends { key: string }>({
             if (el) els.set(k, el);
             else els.delete(k);
           }}
+          onContextMenu={(e) => { if (dragKey || drag.cancelPress) e.preventDefault(); }}
+          style={{ WebkitTouchCallout: "none" }}
           className={`transition-shadow ${dragKey === k ? "relative z-10 scale-[1.02] rounded-2xl shadow-xl ring-2 ring-accent/40" : ""}`}
         >
           {render(byKey.get(k)!, handleFor(k))}

@@ -262,17 +262,20 @@ export function clamp(n: number, min = 0, max = 100) {
 export type Meters = { health: number; happiness: number; fullness: number };
 
 /**
- * Applies time-based decay. Fullness drops steadily; happiness drops faster
- * once no chore has been completed for more than a day; health suffers when
- * the cat is starving or sad and slowly recovers otherwise.
+ * Applies time-based decay. Fullness drops steadily, so a full cat gets hungry
+ * within a day; happiness drops faster once no chore has been completed for
+ * more than a day; health suffers when the cat is starving or sad and slowly
+ * recovers otherwise.
  */
 export function decayMeters(m: Meters, hoursElapsed: number, hoursSinceLastChore: number): Meters {
   const h = Math.max(0, Math.min(hoursElapsed, 24 * 14));
-  const fullness = clamp(m.fullness - 2 * h);
-  const idle = hoursSinceLastChore > 24;
-  const happiness = clamp(m.happiness - (idle ? 0.6 : 0.15) * h);
-  const struggling = fullness < 25 || happiness < 25;
-  const health = clamp(m.health + (struggling ? -0.5 : 0.2) * h);
+  const fullRate = 3.5;
+  const happyRate = hoursSinceLastChore > 24 ? 1.5 : 0.5;
+  const fullness = clamp(m.fullness - fullRate * h);
+  const happiness = clamp(m.happiness - happyRate * h);
+  // Health only suffers for the part of the interval spent starving or sad.
+  const fine = Math.min(h, Math.max(0, (m.fullness - 25) / fullRate), Math.max(0, (m.happiness - 25) / happyRate));
+  const health = clamp(m.health + 0.2 * fine - 1.5 * (h - fine));
   return { health, happiness, fullness };
 }
 
