@@ -83,21 +83,24 @@ export const ACCESSORIES: Accessory[] = [
   { id: "crown", name: "Royal Crown", price: 200, emoji: "👑" },
 ];
 
-export type Decoration = { id: string; name: string; emoji: string; price: number; description: string; size: string };
+export type Decoration = { id: string; name: string; emoji: string; price: number; description: string; /** Height in px at scale 1, sized relative to the 150px-wide cat. */ px: number };
 
 export const DECORATIONS: Decoration[] = [
-  { id: "candle", name: "Cozy Candle", emoji: "🕯️", price: 20, description: "A warm little glow.", size: "text-3xl" },
-  { id: "box", name: "Cardboard Box", emoji: "📦", price: 30, description: "Every cat's favorite castle.", size: "text-5xl" },
-  { id: "sunflower", name: "Sunflower", emoji: "🌻", price: 35, description: "Brightens any corner.", size: "text-4xl" },
-  { id: "lantern", name: "Paper Lantern", emoji: "🏮", price: 45, description: "Hang it high or low.", size: "text-4xl" },
-  { id: "painting", name: "Framed Painting", emoji: "🖼️", price: 50, description: "Very sophisticated wall art.", size: "text-5xl" },
-  { id: "fish", name: "Fish Friend", emoji: "🐠", price: 60, description: "Mesmerizing to watch.", size: "text-4xl" },
-  { id: "tree", name: "Little Tree", emoji: "🎄", price: 80, description: "Perfect for climbing dreams.", size: "text-6xl" },
-  { id: "disco", name: "Disco Ball", emoji: "🪩", price: 90, description: "Sparkly zoomie fuel.", size: "text-4xl" },
-  { id: "couch", name: "Comfy Couch", emoji: "🛋️", price: 120, description: "A nap spot deluxe.", size: "text-7xl" },
+  { id: "candle", name: "Cozy Candle", emoji: "🕯️", price: 20, description: "A warm little glow.", px: 40 },
+  { id: "box", name: "Cardboard Box", emoji: "📦", price: 30, description: "Every cat's favorite castle.", px: 105 },
+  { id: "sunflower", name: "Sunflower", emoji: "🌻", price: 35, description: "Brightens any corner.", px: 115 },
+  { id: "lantern", name: "Paper Lantern", emoji: "🏮", price: 45, description: "Hang it high or low.", px: 64 },
+  { id: "painting", name: "Framed Painting", emoji: "🖼️", price: 50, description: "Very sophisticated wall art.", px: 96 },
+  { id: "fish", name: "Fish Friend", emoji: "🐠", price: 60, description: "Mesmerizing to watch.", px: 56 },
+  { id: "tree", name: "Little Tree", emoji: "🎄", price: 80, description: "Perfect for climbing dreams.", px: 175 },
+  { id: "disco", name: "Disco Ball", emoji: "🪩", price: 90, description: "Sparkly zoomie fuel.", px: 60 },
+  { id: "couch", name: "Comfy Couch", emoji: "🛋️", price: 120, description: "A nap spot deluxe.", px: 200 },
 ];
 
 export const MAX_PLACED_DECOR = 12;
+export const DECOR_SCALE_MIN = 0.4;
+export const DECOR_SCALE_MAX = 2.5;
+export const clampDecorScale = (v: number) => Math.round(Math.max(DECOR_SCALE_MIN, Math.min(DECOR_SCALE_MAX, v)) * 100) / 100;
 
 /** Built-in habitat furniture the user can rearrange. x = horizontal center, y = distance from the floor (% of the habitat). */
 export const FIXTURES = ["window", "art", "plant", "rug", "cushion", "bowl"] as const;
@@ -224,7 +227,7 @@ export type Profile = {
 export type HabitatToy = { id: string; itemId: string; health: number };
 
 /** x is the horizontal center and y the distance from the floor, both as % of the habitat. */
-export type HabitatDecor = { id: string; itemId: string; x: number; y: number; placed: boolean };
+export type HabitatDecor = { id: string; itemId: string; x: number; y: number; scale: number; placed: boolean };
 
 export type AppState = {
   user: { name: string | null; email: string | null };

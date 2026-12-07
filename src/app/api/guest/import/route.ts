@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import {
-  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
+  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, DECOR_SCALE_MAX, DECOR_SCALE_MIN, clampDecorScale, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
   SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, normalizeChoreSort, normalizeLayout, pointsForDifficulty,
 } from "@/lib/game";
 import { HttpError, withUser, readJson } from "@/lib/state";
@@ -100,7 +100,7 @@ function parseGuest(raw: unknown) {
     .map((d) => {
       const placed = d.placed === true && placedCount < MAX_PLACED_DECOR;
       if (placed) placedCount += 1;
-      return { itemId: d.itemId as string, x: num(d.x, 3, 97, 50), y: num(d.y, 0, 85, 20), placed, createdAt: ts(d.createdAt) ?? new Date().toISOString() };
+      return { itemId: d.itemId as string, x: num(d.x, 3, 97, 50), y: num(d.y, 0, 85, 20), scale: clampDecorScale(num(d.scale, DECOR_SCALE_MIN, DECOR_SCALE_MAX, 1)), placed, createdAt: ts(d.createdAt) ?? new Date().toISOString() };
     });
 
   const bowl = CONSUMABLES.some((c) => c.id === p.bowl && c.kind === "food") ? (p.bowl as string) : null;
@@ -181,11 +181,11 @@ export const POST = withUser(async (user, request) => {
       SELECT ${user.id}, t.item_id, t.health
       FROM unnest(${g.toys.map((t) => t.itemId)}::text[], ${g.toys.map((t) => t.health)}::int[]) AS t(item_id, health)`,
     sql`
-      INSERT INTO habitat_decor (user_id, item_id, x, y, placed, created_at)
-      SELECT ${user.id}, t.item_id, t.x, t.y, t.placed, t.created_at
-      FROM unnest(${g.decor.map((d) => d.itemId)}::text[], ${g.decor.map((d) => d.x)}::real[], ${g.decor.map((d) => d.y)}::real[],
+      INSERT INTO habitat_decor (user_id, item_id, x, y, scale, placed, created_at)
+      SELECT ${user.id}, t.item_id, t.x, t.y, t.scale, t.placed, t.created_at
+      FROM unnest(${g.decor.map((d) => d.itemId)}::text[], ${g.decor.map((d) => d.x)}::real[], ${g.decor.map((d) => d.y)}::real[], ${g.decor.map((d) => d.scale)}::real[],
         ${g.decor.map((d) => d.placed)}::boolean[], ${g.decor.map((d) => d.createdAt)}::timestamptz[])
-        AS t(item_id, x, y, placed, created_at)`,
+        AS t(item_id, x, y, scale, placed, created_at)`,
   ]);
   return { imported: true };
 });

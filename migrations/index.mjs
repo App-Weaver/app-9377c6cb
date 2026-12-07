@@ -110,4 +110,8 @@ export const migrations = [
       `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS chore_sort jsonb NOT NULL DEFAULT '{}'::jsonb`,
     ],
   },
+  {
+    id: "007_decor_scale",
+    statements: [`ALTER TABLE habitat_decor ADD COLUMN IF NOT EXISTS scale real NOT NULL DEFAULT 1 CHECK (scale BETWEEN 0.4 AND 2.5)`],
+  },
 ];

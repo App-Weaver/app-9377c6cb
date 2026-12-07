@@ -99,14 +99,14 @@ export async function loadState(user: SessionUser): Promise<AppState> {
             AND (SELECT max(completed_on) FROM days) >= (SELECT d FROM today) - 1
         ), 0) AS streak`,
     sql`SELECT id, item_id, health FROM habitat_toys WHERE user_id = ${user.id} AND health > 0 ORDER BY created_at ASC`,
-    sql`SELECT id, item_id, x, y, placed FROM habitat_decor WHERE user_id = ${user.id} ORDER BY created_at ASC`,
+    sql`SELECT id, item_id, x, y, scale, placed FROM habitat_decor WHERE user_id = ${user.id} ORDER BY created_at ASC`,
   ])) as [
     Record<string, unknown>[],
     { item_id: string; quantity: number }[],
     { item_id: string }[],
     { completed_today: number; streak: number }[],
     { id: string; item_id: string; health: number }[],
-    { id: string; item_id: string; x: number; y: number; placed: boolean }[],
+    { id: string; item_id: string; x: number; y: number; scale: number; placed: boolean }[],
   ];
 
   const chores: Chore[] = choreRows.map((r) => ({
@@ -152,7 +152,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     inventory: Object.fromEntries(invRows.map((r) => [r.item_id, r.quantity])),
     owned: ownedRows.map((r) => r.item_id),
     toys,
-    decor: decorRows.map((r) => ({ id: String(r.id), itemId: r.item_id, x: Number(r.x), y: Number(r.y), placed: Boolean(r.placed) })),
+    decor: decorRows.map((r) => ({ id: String(r.id), itemId: r.item_id, x: Number(r.x), y: Number(r.y), scale: Number(r.scale ?? 1), placed: Boolean(r.placed) })),
   };
 }
 

@@ -1,7 +1,7 @@
 // Guest mode: the whole game runs in the browser and is saved in localStorage.
 // It mirrors the server Route Handlers so the UI can stay the same.
 import {
-  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
+  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale,
   FIXTURES, SUBTASK_POINTS, TOY_HIT_DAMAGE, TOY_MAX_HEALTH, clamp, clampFixture, decayMeters, normalizeLayout,
   pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence,
@@ -53,7 +53,7 @@ export type GuestData = {
   inventory: Record<string, number>;
   owned: string[];
   toys: { id: string; itemId: string; health: number; lastHitAt: number | null }[];
-  decor: { id: string; itemId: string; x: number; y: number; placed: boolean; createdAt: number }[];
+  decor: { id: string; itemId: string; x: number; y: number; scale?: number; placed: boolean; createdAt: number }[];
 };
 
 class GuestError extends Error {
@@ -202,7 +202,7 @@ export function toAppState(data: GuestData): AppState {
     inventory: Object.fromEntries(Object.entries(data.inventory).filter(([, q]) => q > 0)),
     owned: [...data.owned],
     toys: data.toys.filter((t) => t.health > 0).map((t) => ({ id: t.id, itemId: t.itemId, health: t.health })),
-    decor: data.decor.map((d) => ({ id: d.id, itemId: d.itemId, x: d.x, y: d.y, placed: d.placed })),
+    decor: data.decor.map((d) => ({ id: d.id, itemId: d.itemId, x: d.x, y: d.y, scale: clampDecorScale(Number.isFinite(d.scale) ? (d.scale as number) : 1), placed: d.placed })),
   };
 }
 
@@ -468,7 +468,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
         if (!deco) throw new GuestError(404, "Item not found.");
         pay(deco.price);
         const placed = data.decor.filter((d) => d.placed).length < MAX_PLACED_DECOR;
-        data.decor.push({ id: crypto.randomUUID(), itemId: id, x: Math.round(15 + Math.random() * 70), y: Math.round(12 + Math.random() * 14), placed, createdAt: Date.now() });
+        data.decor.push({ id: crypto.randomUUID(), itemId: id, x: Math.round(15 + Math.random() * 70), y: Math.round(12 + Math.random() * 14), scale: 1, placed, createdAt: Date.now() });
         return { purchased: itemId, placed };
       }
       const cosmetic = kind === "coat" ? COATS.find((c) => c.id === id) : kind === "accessory" ? ACCESSORIES.find((a) => a.id === id) : undefined;
@@ -582,6 +582,10 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       }
       if (body.x !== undefined) d.x = coord(body.x, 3, 97);
       if (body.y !== undefined) d.y = coord(body.y, 0, 85);
+      if (body.scale !== undefined) {
+        if (typeof body.scale !== "number" || !Number.isFinite(body.scale)) throw new GuestError(400, "Invalid size.");
+        d.scale = clampDecorScale(body.scale);
+      }
       if (body.placed !== undefined) d.placed = body.placed === true;
       return {};
     },
