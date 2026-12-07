@@ -300,3 +300,21 @@ body {
   0% { opacity: 0; transform: scale(0.6, 0.4); }
   100% { opacity: 1; transform: scale(1); }
 }
+
+/* running and jumping */
+.pose-run .cat-body-bob { animation: bob 0.22s ease-in-out infinite; }
+.pose-run .leg-a { animation: legRun 0.22s ease-in-out infinite; }
+.pose-run .leg-b { animation: legRun 0.22s ease-in-out infinite reverse; }
+.pose-run .cat-tail { animation: none; transform: rotate(-30deg); }
+.pose-jump .cat-body-bob { transform-box: fill-box; transform-origin: 50% 100%; animation: hop 0.65s ease-in-out infinite; }
+.pose-jump .cat-tail { animation-duration: 0.65s; }
+@keyframes legRun {
+  0%, 100% { transform: rotate(32deg); }
+  50% { transform: rotate(-32deg); }
+}
+@keyframes hop {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  15% { transform: translateY(0) scaleY(0.88); }
+  50% { transform: translateY(-40px) scaleY(1.06); }
+  85% { transform: translateY(0) scaleY(0.92); }
+}

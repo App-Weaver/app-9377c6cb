@@ -1,6 +1,6 @@
 import { ACCESSORIES, COATS } from "@/lib/game";
 
-export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom" | "angry";
+export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom" | "angry" | "run" | "jump";
 
 type Props = {
   coat: string;

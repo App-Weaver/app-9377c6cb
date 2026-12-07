@@ -32,6 +32,11 @@ function defaultToyX(id: string) {
   return 35 + (h % 50);
 }
 
+const HOP_MS = 650;
+const minutes = (lo: number, hi: number) => (lo + Math.random() * (hi - lo)) * 60_000;
+const awakeSpan = (sleepy: boolean) => (sleepy ? minutes(1.5, 3) : minutes(3, 7));
+const sleepSpan = (sleepy: boolean) => (sleepy ? minutes(4, 8) : minutes(2.5, 5));
+
 function clampX(x: number, min = 8, max = 92) {
   return Math.max(min, Math.min(max, x));
 }
@@ -68,6 +73,9 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const toyPosRef = useRef(toyPos);
   const bowlRef = useRef(p.bowl);
   const bowlXRef = useRef(p.layout.bowl.x);
+  const cushionXRef = useRef(p.layout.cushion.x);
+  const poseRef = useRef<CatPose>("idle");
+  const phase = useRef<{ kind: "awake" | "asleep"; until: number }>({ kind: "awake", until: 0 });
   const eatingRef = useRef(false);
   useEffect(() => {
     moodRef.current = mood;
@@ -76,7 +84,16 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     toyPosRef.current = toyPos;
     bowlRef.current = p.bowl;
     bowlXRef.current = p.layout.bowl.x;
-  }, [mood, x, state.toys, toyPos, p.bowl, p.layout.bowl.x]);
+    cushionXRef.current = p.layout.cushion.x;
+    poseRef.current = pose;
+  }, [mood, x, state.toys, toyPos, p.bowl, p.layout.bowl.x, p.layout.cushion.x, pose]);
+
+  /** Poking, rubbing, feeding or playing wakes a sleeping cat for a fresh awake stretch. */
+  const wakeUp = useCallback(() => {
+    if (phase.current.kind !== "asleep") return;
+    const sleepy = moodRef.current === "sick" || moodRef.current === "sad";
+    phase.current = { kind: "awake", until: Date.now() + awakeSpan(sleepy) };
+  }, []);
 
   const pxToPct = useCallback((px: number) => {
     const w = sceneRef.current?.getBoundingClientRect().width || 600;
@@ -106,12 +123,12 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   }, [currentX]);
 
   const walkTo = useCallback(
-    (target: number, then: () => void, speed = 85) => {
+    (target: number, then: () => void, speed = 85, movePose: CatPose = "walk") => {
       const from = xRef.current;
       const to = clampX(target);
       const ms = Math.max(150, Math.abs(to - from) * speed);
       if (Math.abs(to - from) > 0.5) setFacing(to > from ? "right" : "left");
-      setPose("walk");
+      setPose(movePose);
       setDuration(ms);
       setX(to);
       xRef.current = to;
@@ -201,40 +218,85 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
       return;
     }
     setProp(null);
+    const now = Date.now();
+    const sleepy = moodRef.current === "sick" || moodRef.current === "sad";
+
+    // Long sleep / awake phases.
+    if (now >= phase.current.until) {
+      const nextKind = phase.current.kind === "awake" ? "asleep" : "awake";
+      phase.current = { kind: nextKind, until: now + (nextKind === "awake" ? awakeSpan(sleepy) : sleepSpan(sleepy)) };
+      if (nextKind === "awake") {
+        setPose("groom");
+        schedule(wander, 2500);
+        return;
+      }
+    }
+    if (phase.current.kind === "asleep") {
+      const keepSleeping = () => {
+        setPose("sleep");
+        schedule(wander, Math.min(30_000, Math.max(1000, phase.current.until - Date.now())));
+      };
+      if (poseRef.current === "sleep") return keepSleeping();
+      const bed = clampX(cushionXRef.current + pxToPct(20));
+      return Math.abs(xRef.current - bed) > 3 ? walkTo(bed, keepSleeping, 120) : keepSleeping();
+    }
+
     if (bowlRef.current && !eatingRef.current) return goEat();
     const toys = toysRef.current;
-    const m = moodRef.current;
-    const r = Math.random();
-    const sleepy = m === "sick" || m === "sad";
-    if (toys.length > 0 && r < (sleepy ? 0.15 : 0.35)) {
+    if (toys.length > 0 && Math.random() < (sleepy ? 0.1 : 0.25)) {
       return chaseToy(toys[Math.floor(Math.random() * toys.length)].id);
     }
-    if (r < (sleepy ? 0.3 : 0.55)) {
+
+    // Move somewhere, bumping any toy in the way.
+    const travel = (minDist: number, speed: number, movePose: CatPose, then: () => void) => {
       const from = xRef.current;
       let to = 10 + Math.random() * 78;
-      if (Math.abs(to - from) < 12) to = from > 50 ? from - 25 : from + 25;
+      if (Math.abs(to - from) < minDist) to = from > 50 ? Math.max(8, from - minDist - 10) : Math.min(92, from + minDist + 10);
       const dir: 1 | -1 = to > from ? 1 : -1;
-      // Any toy in the way gets bumped when the cat reaches it.
       const reach = pxToPct(48);
       const blocker = toys
         .map((t) => ({ id: t.id, x: toyX(t.id) }))
         .filter((t) => (t.x - from) * dir > reach * 0.6 && (t.x - to) * dir < reach)
         .sort((a, b) => (a.x - b.x) * dir)[0];
       if (blocker) return chaseToy(blocker.id);
-      walkTo(to, () => { setPose("idle"); schedule(wander, 600 + Math.random() * 1200); }, sleepy ? 140 : 85);
-    } else if (r < 0.68) {
-      setPose("sit");
-      schedule(wander, 2500 + Math.random() * 2500);
-    } else if (r < (sleepy ? 0.95 : 0.82)) {
-      setPose("sleep");
-      schedule(wander, 5000 + Math.random() * 5000);
-    } else if (r < 0.92) {
-      setPose("groom");
-      schedule(wander, 2500 + Math.random() * 1500);
-    } else {
+      walkTo(to, then, speed, movePose);
+    };
+    const rest = (ms: number) => () => {
       setPose("idle");
-      setFacing((f) => (f === "left" ? "right" : "left"));
-      schedule(wander, 1500 + Math.random() * 1500);
+      schedule(wander, ms);
+    };
+
+    const r = Math.random();
+    const [run, walk, jump] = sleepy ? [0.06, 0.3, 0.06] : [0.22, 0.24, 0.18];
+    if (r < run) {
+      travel(30, 22, "run", rest(400 + Math.random() * 900));
+    } else if (r < run + walk) {
+      travel(12, sleepy ? 140 : 85, "walk", rest(800 + Math.random() * 1500));
+    } else if (r < run + walk + jump) {
+      const hops = 1 + Math.floor(Math.random() * 3);
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const dist = Math.random() < 0.4 ? 0 : 6 + Math.random() * 6;
+      const to = clampX(xRef.current + dir * dist * hops);
+      if (Math.abs(to - xRef.current) > 0.5) setFacing(to > xRef.current ? "right" : "left");
+      setPose("jump");
+      setDuration(HOP_MS * hops);
+      setX(to);
+      xRef.current = to;
+      schedule(rest(600 + Math.random() * 1200), HOP_MS * hops);
+    } else {
+      // Stay still for a while: sit, groom, or look around.
+      const s = Math.random();
+      if (s < 0.45) {
+        setPose("sit");
+        schedule(wander, 6000 + Math.random() * 10_000);
+      } else if (s < 0.7) {
+        setPose("groom");
+        schedule(wander, 4000 + Math.random() * 4000);
+      } else {
+        setPose("idle");
+        setFacing((f) => (f === "left" ? "right" : "left"));
+        schedule(wander, 3000 + Math.random() * 5000);
+      }
     }
   }, [schedule, goEat, chaseToy, pxToPct, toyX, walkTo]);
 
@@ -243,6 +305,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   }, [wander]);
 
   useEffect(() => {
+    if (phase.current.until === 0) phase.current.until = Date.now() + minutes(3, 6);
     schedule(wander, 800);
     return () => { if (timer.current) clearTimeout(timer.current); };
   }, [schedule, wander]);
@@ -268,13 +331,14 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     handle,
     () => ({
       trigger: (e: HabitatEvent) => {
+        wakeUp();
         if (e.type === "celebrate") {
           react("play", 2200, { emoji: "🪙" });
           setTimeout(() => float("💖", 2), 500);
         } else if (e.type === "purr") react("purr", 1800, { emoji: "💬" });
       },
     }),
-    [react, float],
+    [react, float, wakeUp],
   );
 
   // Rub back and forth = purr, quick poke = angry hiss, one long swipe = roll over.
@@ -315,6 +379,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
   function onCatPointerDown(e: React.PointerEvent) {
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    wakeUp();
     gesture.current = {
       id: e.pointerId, x0: e.clientX, t0: Date.now(), lastX: e.clientX, dir: 0, seg: 0,
       path: 0, reversals: 0, purring: false, nextHeart: 0,
@@ -385,6 +450,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     }
     const res = await actions.call("/api/items/use", "POST", { itemId });
     if (!res) return;
+    wakeUp();
     if (item.kind === "food") {
       bowlRef.current = itemId;
       actions.toast(`You filled the bowl with ${item.name}.`, "success");
@@ -427,6 +493,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   // Tapping a toy flicks it across the room; the cat chases it.
   function onToyTap(toyId: string) {
     if (eatingRef.current) return;
+    wakeUp();
     const from = toyX(toyId);
     const to = from > 50 ? 8 + Math.random() * 30 : 62 + Math.random() * 30;
     setToyPos((pos) => ({ ...pos, [toyId]: to }));
@@ -555,7 +622,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           role="button"
           tabIndex={0}
           aria-label={`Rub ${p.catName}`}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); react("purr", 2000, { emoji: "💕" }); void pet(); } }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); wakeUp(); react("purr", 2000, { emoji: "💕" }); void pet(); } }}
         >
           <div className="cat-flip relative" style={{ transform: facing === "right" ? "scaleX(-1)" : undefined }}>
             {pose === "sleep" && <CatBed part="back" />}
