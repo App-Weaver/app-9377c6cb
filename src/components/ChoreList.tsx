@@ -186,7 +186,7 @@ function Section({ title, hint, sort, children }: { title: string; hint?: string
 
 type RowBase = {
   actions: Actions;
-  onToggle: (c: Chore) => void;
+  onToggle: (c: Chore) => unknown;
   onEdit: (c: Chore) => void;
   subsOf: (id: string) => Chore[];
   expanded: string | null;
@@ -264,13 +264,37 @@ function StackCard({ unit, handle, rowProps }: { unit: Unit; handle?: HandleProp
   );
 }
 
-function ChoreRow({ chore, actions, onToggle: toggleChore, onEdit, subsOf, expanded, setExpanded, handle, lockedBy, step }: RowProps) {
+/**
+ * Shows a chore as checked (or unchecked) the instant it's tapped, with a little celebration,
+ * while the save happens in the background. A failed save falls back to the real state.
+ */
+function useInstantToggle(chore: Chore, toggle: (c: Chore) => unknown) {
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [burst, setBurst] = useState(0);
+  async function run() {
+    if (pending !== null) return;
+    const next = !chore.done;
+    setPending(next);
+    if (next) setBurst((b) => b + 1);
+    try {
+      await toggle(chore);
+    } finally {
+      setPending(null);
+    }
+  }
+  return { done: pending ?? chore.done, burst: pending === true || chore.done ? burst : 0, run };
+}
+
+function ChoreRow({ chore: saved, actions, onToggle: toggleChore, onEdit, subsOf, expanded, setExpanded, handle, lockedBy, step }: RowProps) {
+  const instant = useInstantToggle(saved, toggleChore);
+  const chore = { ...saved, done: instant.done };
   const subs = subsOf(chore.id);
   const subsDone = subs.filter((s) => s.done).length;
   const isOpen = expanded === chore.id;
   const diff = DIFFICULTIES.find((d) => d.level === chore.difficulty);
   const onToggle = (c: Chore) => {
     if (c.id === chore.id && lockedBy) actions.toast(`Finish “${lockedBy}” first. It comes earlier in this stack.`, "error");
+    else if (c.id === chore.id) void instant.run();
     else toggleChore(c);
   };
   const swipe = useSwipe({ onRight: () => onToggle(chore), onLeft: () => onEdit(chore) });
@@ -291,12 +315,20 @@ function ChoreRow({ chore, actions, onToggle: toggleChore, onEdit, subsOf, expan
         style={{ transform: `translateX(${swipe.dx}px)`, touchAction: "pan-y", zIndex: 1 }}
         className={`relative ${swipe.dragging ? "" : "transition-transform"} card select-none p-3 ${chore.done ? "bg-orange-50/90" : ""}`}
       >
-        <div className="flex items-start gap-3">
+        {instant.burst > 0 && <span key={`flash${instant.burst}`} aria-hidden className="done-flash pointer-events-none absolute inset-0 rounded-2xl" />}
+        <div className="relative flex items-start gap-3">
           {handle && <DragHandle {...handle} />}
+          <span className="relative mt-0.5 shrink-0">
+          {instant.burst > 0 && (
+            <span key={instant.burst} aria-hidden className="pointer-events-none absolute inset-0">
+              <span className="check-burst absolute inset-0 rounded-full border-2 border-emerald-400" />
+              <span className="coin-pop absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs font-black text-amber-600">+{chore.points}</span>
+            </span>
+          )}
           <button
             onClick={() => onToggle(chore)}
             aria-label={lockedBy ? `“${chore.title}” is locked until “${lockedBy}” is done` : chore.done ? `Mark “${chore.title}” not done` : `Complete “${chore.title}”`}
-            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-black transition ${
+            className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-sm font-black transition ${instant.burst > 0 && chore.done ? "check-pop" : ""} ${
               lockedBy
                 ? "border-orange-200 bg-orange-100 text-xs"
                 : chore.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-orange-300 text-transparent hover:border-emerald-500 hover:text-emerald-500"
@@ -304,6 +336,7 @@ function ChoreRow({ chore, actions, onToggle: toggleChore, onEdit, subsOf, expan
           >
             {lockedBy ? "🔒" : "✓"}
           </button>
+          </span>
           <button className="min-w-0 flex-1 text-left" onClick={() => setExpanded(isOpen ? null : chore.id)} aria-expanded={isOpen}>
             <p className={`font-bold leading-snug ${chore.done ? "text-orange-900/50 line-through" : lockedBy ? "text-orange-950/50" : "text-orange-950"}`}>
               {step !== undefined && <span className="mr-1.5 rounded-md bg-violet-200 px-1.5 text-xs font-black text-violet-900">{step}</span>}
@@ -336,6 +369,28 @@ function ChoreRow({ chore, actions, onToggle: toggleChore, onEdit, subsOf, expan
         {isOpen && <ChoreDetails chore={chore} subs={subs} actions={actions} onEdit={onEdit} onToggle={onToggle} />}
       </div>
     </div>
+  );
+}
+
+function SubtaskItem({ sub, actions, onToggle }: { sub: Chore; actions: Actions; onToggle: (c: Chore) => unknown }) {
+  const instant = useInstantToggle(sub, onToggle);
+  const s = { ...sub, done: instant.done };
+  return (
+    <li className="flex items-center gap-2">
+      <span className="relative shrink-0">
+        {instant.burst > 0 && <span key={instant.burst} aria-hidden className="check-burst pointer-events-none absolute inset-0 rounded-md border-2 border-emerald-400" />}
+        <button
+          onClick={() => void instant.run()}
+          aria-label={s.done ? `Mark “${s.title}” not done` : `Complete “${s.title}”`}
+          className={`flex h-5 w-5 items-center justify-center rounded-md border-2 text-[10px] font-black transition ${instant.burst > 0 && s.done ? "check-pop" : ""} ${s.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-orange-300 text-transparent"}`}
+        >
+          ✓
+        </button>
+      </span>
+      <span className={`flex-1 text-sm transition-colors ${s.done ? "text-orange-900/50 line-through" : ""}`}>{s.title}</span>
+      <span className="text-xs text-amber-700">+{s.points}</span>
+      <button onClick={() => actions.call(`/api/chores/${s.id}`, "DELETE")} className="px-1 text-xs text-orange-900/40 hover:text-rose-600" aria-label={`Delete step “${s.title}”`}>✕</button>
+    </li>
   );
 }
 
@@ -389,18 +444,7 @@ function ChoreDetails({ chore, subs, actions, onEdit, onToggle }: { chore: Chore
       {subs.length > 0 && (
         <ul className="space-y-1.5">
           {subs.map((s) => (
-            <li key={s.id} className="flex items-center gap-2">
-              <button
-                onClick={() => onToggle(s)}
-                aria-label={s.done ? `Mark “${s.title}” not done` : `Complete “${s.title}”`}
-                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 text-[10px] font-black ${s.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-orange-300 text-transparent"}`}
-              >
-                ✓
-              </button>
-              <span className={`flex-1 text-sm ${s.done ? "text-orange-900/50 line-through" : ""}`}>{s.title}</span>
-              <span className="text-xs text-amber-700">+{s.points}</span>
-              <button onClick={() => actions.call(`/api/chores/${s.id}`, "DELETE")} className="px-1 text-xs text-orange-900/40 hover:text-rose-600" aria-label={`Delete step “${s.title}”`}>✕</button>
-            </li>
+            <SubtaskItem key={s.id} sub={s} actions={actions} onToggle={onToggle} />
           ))}
         </ul>
       )}

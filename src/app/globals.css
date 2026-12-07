@@ -232,6 +232,30 @@ body {
   animation: coinPop 1.2s ease-out forwards;
 }
 
+/* instant feedback when a chore is checked off */
+@keyframes checkPop {
+  0% { transform: scale(0.6); }
+  55% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+.check-pop {
+  animation: checkPop 0.35s cubic-bezier(.3,1.6,.5,1);
+}
+@keyframes checkBurst {
+  0% { transform: scale(0.8); opacity: 0.9; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+.check-burst {
+  animation: checkBurst 0.5s ease-out forwards;
+}
+@keyframes doneFlash {
+  0% { background-color: rgb(16 185 129 / 0.22); }
+  100% { background-color: rgb(16 185 129 / 0); }
+}
+.done-flash {
+  animation: doneFlash 0.7s ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
