@@ -87,7 +87,7 @@ export const CONSUMABLES: Consumable[] = [
   { id: "brush", kind: "care", name: "Grooming Session", emoji: "🪮", price: 35, description: "Shiny coat, happy cat.", effect: { health: 10, happiness: 15 } },
 ];
 
-export type Coat = { id: string; name: string; price: number; body: string; dark: string; belly: string; stripes: boolean; season?: Season };
+export type Coat = { id: string; name: string; price: number; body: string; dark: string; belly: string; stripes: boolean; season?: Season; exclusive?: boolean };
 
 export const COATS: Coat[] = [
   { id: "ginger", name: "Ginger Tabby", price: 0, body: "#f4a259", dark: "#d9822b", belly: "#fde6c8", stripes: true },
@@ -96,9 +96,10 @@ export const COATS: Coat[] = [
   { id: "snow", name: "Snowball White", price: 80, body: "#f7f5f0", dark: "#d9d4c7", belly: "#ffffff", stripes: false },
   { id: "siamese", name: "Siamese", price: 120, body: "#efe1c6", dark: "#6b4a35", belly: "#fbf3e3", stripes: false },
   { id: "calico", name: "Calico", price: 150, body: "#fbf3e3", dark: "#e07a3a", belly: "#ffffff", stripes: false },
+  { id: "golden", name: "Golden Tabby", price: 0, body: "#f8cd4f", dark: "#c99312", belly: "#fff4c2", stripes: true, exclusive: true },
 ];
 
-export type Accessory = { id: string; name: string; price: number; emoji: string; season?: Season };
+export type Accessory = { id: string; name: string; price: number; emoji: string; season?: Season; exclusive?: boolean };
 
 export const ACCESSORIES: Accessory[] = [
   { id: "none", name: "No accessory", price: 0, emoji: "✨" },
@@ -111,6 +112,8 @@ export const ACCESSORIES: Accessory[] = [
   { id: "antlers", name: "Reindeer Antlers", price: 80, emoji: "🦌", season: "christmas" },
   { id: "elf", name: "Elf Hat", price: 90, emoji: "🧝", season: "christmas" },
   { id: "xmasscarf", name: "Holiday Scarf", price: 60, emoji: "🧣", season: "christmas" },
+  { id: "medal", name: "Gold Medal", price: 0, emoji: "🏅", exclusive: true },
+  { id: "goldcrown", name: "Jeweled Crown", price: 0, emoji: "💎", exclusive: true },
 ];
 
 export type Decoration = {
@@ -212,7 +215,7 @@ export function toyHitHappiness(item: Consumable) {
 }
 
 /** Wallpaper and flooring: CSS backgrounds for the habitat's wall and floor. */
-export type Surface = { id: string; name: string; price: number; background: string; season?: Season };
+export type Surface = { id: string; name: string; price: number; background: string; season?: Season; exclusive?: boolean };
 
 export const WALLPAPERS: Surface[] = [
   { id: "peach", name: "Warm Peach", price: 0, background: "linear-gradient(to bottom, #ffe9d1, #ffd9b3)" },
@@ -225,6 +228,7 @@ export const WALLPAPERS: Surface[] = [
   { id: "paws", name: "Paw Prints", price: 70, background: "radial-gradient(ellipse 7px 6px at 50% 60%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 38% 38%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 62% 38%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 30% 50%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 70% 50%, #e7b98f 98%, transparent) 0 0 / 46px 46px, #fff3e4" },
   { id: "starry", name: "Starry Night", price: 90, background: "radial-gradient(circle, #fde68a 1.6px, transparent 2.6px) 0 0 / 36px 36px, radial-gradient(circle, #ffffff 1px, transparent 2px) 18px 12px / 36px 36px, linear-gradient(to bottom, #1e1b4b, #3b3486)" },
   { id: "candycane", name: "Candy Cane", price: 50, background: "repeating-linear-gradient(45deg, #ffffff 0 14px, #fecaca 14px 28px)", season: "christmas" },
+  { id: "goldstars", name: "Gold Stars", price: 0, exclusive: true, background: "radial-gradient(circle, #fbbf24 2.2px, transparent 3.2px) 0 0 / 34px 34px, radial-gradient(circle, #fde68a 1.4px, transparent 2.4px) 17px 17px / 34px 34px, linear-gradient(to bottom, #fffbeb, #fef3c7)" },
 ];
 
 export const FLOORS: Surface[] = [
@@ -235,6 +239,7 @@ export const FLOORS: Surface[] = [
   { id: "turf", name: "Indoor Turf", price: 60, background: "repeating-linear-gradient(100deg, rgba(255,255,255,.1) 0 3px, transparent 3px 8px), linear-gradient(#86e3a0, #2fb45a)" },
   { id: "checker", name: "Checkerboard Tiles", price: 70, background: "conic-gradient(#f5f5f4 25%, #57534e 0 50%, #f5f5f4 0 75%, #57534e 0) 0 0 / 44px 44px" },
   { id: "marble", name: "White Marble", price: 100, background: "linear-gradient(115deg, transparent 40%, rgba(148,163,184,.35) 42%, transparent 44%), linear-gradient(60deg, transparent 65%, rgba(148,163,184,.3) 66%, transparent 68%), linear-gradient(#f8fafc, #e2e8f0)" },
+  { id: "starlight", name: "Starlight Tiles", price: 0, exclusive: true, background: "radial-gradient(circle, rgba(255,255,255,.9) 1.4px, transparent 2.4px) 0 0 / 26px 26px, conic-gradient(#312e81 25%, #4338ca 0 50%, #312e81 0 75%, #4338ca 0) 0 0 / 52px 52px" },
 ];
 
 export const FREE_COSMETICS = ["coat:ginger", "accessory:none", "wallpaper:peach", "floor:oak"];
@@ -242,18 +247,62 @@ export const FREE_COSMETICS = ["coat:ginger", "accessory:none", "wallpaper:peach
 export type CosmeticKind = "coat" | "accessory" | "wallpaper" | "floor";
 
 /** Looks up a "kind:id" cosmetic (coat, accessory, wallpaper or floor). */
-export function findCosmetic(itemId: string): { kind: CosmeticKind; id: string; name: string; price: number; season?: Season } | null {
+export function findCosmetic(itemId: string): { kind: CosmeticKind; id: string; name: string; price: number; season?: Season; exclusive?: boolean } | null {
   const [kind, id] = itemId.split(":");
-  const list: { id: string; name: string; price: number; season?: Season }[] | null =
+  const list: { id: string; name: string; price: number; season?: Season; exclusive?: boolean }[] | null =
     kind === "coat" ? COATS : kind === "accessory" ? ACCESSORIES : kind === "wallpaper" ? WALLPAPERS : kind === "floor" ? FLOORS : null;
   const item = list?.find((x) => x.id === id);
-  return item ? { kind: kind as CosmeticKind, id, name: item.name, price: item.price, season: item.season } : null;
+  return item ? { kind: kind as CosmeticKind, id, name: item.name, price: item.price, season: item.season, exclusive: item.exclusive } : null;
 }
+
+/** Exclusive achievement reward that replaces the feeding bowl; it is owned, never equipped. */
+export const GOLDEN_BOWL = "bowl:golden";
 
 export const ALL_COSMETIC_IDS = [
   ...COATS.map((c) => `coat:${c.id}`), ...ACCESSORIES.map((a) => `accessory:${a.id}`),
-  ...WALLPAPERS.map((w) => `wallpaper:${w.id}`), ...FLOORS.map((f) => `floor:${f.id}`),
+  ...WALLPAPERS.map((w) => `wallpaper:${w.id}`), ...FLOORS.map((f) => `floor:${f.id}`), GOLDEN_BOWL,
 ];
+
+export type AchievementStats = {
+  streak: number;
+  totalChores: number;
+  stacksFinished: number;
+  /** Whole days since the cat was last hungry (or since the account started). */
+  wellFedDays: number;
+  toysTried: string[];
+};
+
+export type Achievement = {
+  id: string; name: string; emoji: string; description: string; goal: number;
+  reward: string; rewardName: string;
+  progress: (s: AchievementStats) => number;
+};
+
+/** Toys that count toward "try every toy": the year-round store toys. */
+export const CORE_TOY_IDS = () => CONSUMABLES.filter((c) => c.kind === "toy" && !c.season).map((c) => c.id);
+
+export const ACHIEVEMENTS: Achievement[] = [
+  { id: "streak7", name: "Week Warrior", emoji: "🔥", description: "Complete chores 7 days in a row.", goal: 7, reward: "accessory:medal", rewardName: "Gold Medal", progress: (s) => s.streak },
+  { id: "streak30", name: "Monthly Master", emoji: "🗓️", description: "Complete chores 30 days in a row.", goal: 30, reward: "accessory:goldcrown", rewardName: "Jeweled Crown", progress: (s) => s.streak },
+  { id: "chores100", name: "Century Club", emoji: "💯", description: "Complete 100 chores.", goal: 100, reward: "coat:golden", rewardName: "Golden Tabby coat", progress: (s) => s.totalChores },
+  { id: "stack", name: "Stack Smasher", emoji: "🥞", description: "Finish every chore in a stack.", goal: 1, reward: "wallpaper:goldstars", rewardName: "Gold Stars wallpaper", progress: (s) => s.stacksFinished },
+  { id: "wellfed", name: "Well Fed", emoji: "🍽️", description: "Don't let your cat go hungry for 7 days.", goal: 7, reward: GOLDEN_BOWL, rewardName: "Golden Bowl", progress: (s) => s.wellFedDays },
+  { id: "alltoys", name: "Toy Tester", emoji: "🧸", description: "Play with every toy in the store.", goal: CORE_TOY_IDS().length, reward: "floor:starlight", rewardName: "Starlight Tiles floor", progress: (s) => { const core = CORE_TOY_IDS(); return s.toysTried.filter((t) => core.includes(t)).length; } },
+];
+
+/** Achievements whose goal is met by these stats. */
+export function earnedAchievements(s: AchievementStats) {
+  return ACHIEVEMENTS.filter((a) => a.progress(s) >= a.goal);
+}
+
+export const achievementForReward = (itemId: string) => ACHIEVEMENTS.find((a) => a.reward === itemId) ?? null;
+
+export const HUNGRY_BELOW = 30;
+
+/** Whole days since the cat was last hungry, counting from the start if it never was. */
+export function wellFedDays(lastHungryAt: number | null, createdAt: number, now = Date.now()) {
+  return Math.max(0, Math.floor((now - Math.max(lastHungryAt ?? 0, createdAt)) / 86_400_000));
+}
 
 export function clamp(n: number, min = 0, max = 100) {
   return Math.max(min, Math.min(max, n));
@@ -346,4 +395,35 @@ export type AppState = {
   owned: string[];
   toys: HabitatToy[];
   decor: HabitatDecor[];
+  achievements: { id: string; unlockedAt: string }[];
+  stats: AchievementStats;
+};
+
+export type HistoryData = {
+  completions: { choreId: string | null; title: string; parentTitle: string | null; coins: number; on: string }[];
+  /** Lowest and latest fullness per local day. */
+  meters: { day: string; min: number; last: number }[];
+  today: string;
+};
+
+export type WeeklyRecap = { weekStart: string; text: string; createdAt: string };
+
+export const HOUSEHOLD_ALL_DONE_BONUS = 15;
+export const PLAYDATE_HAPPINESS = 8;
+
+export type HouseholdCat = { name: string; coat: string; accessory: string; mood: "thriving" | "content" | "hungry" | "sad" | "sick" };
+
+export type HouseholdMember = { userId: string; name: string; isMe: boolean; cat: HouseholdCat; choresToday: number };
+
+export type HouseholdChore = {
+  id: string; title: string; difficulty: number; points: number; recurrence: Recurrence; weekday: number | null;
+  assignee: string | null; done: boolean; doneBy: string | null; createdBy: string;
+};
+
+export type HouseholdEvent = { id: string; kind: "complete" | "join" | "leave" | "bonus" | "playdate" | "create"; userId: string; name: string; detail: string; coins: number; at: string };
+
+export type Household = {
+  id: string; name: string; inviteCode: string; me: string;
+  members: HouseholdMember[]; chores: HouseholdChore[]; feed: HouseholdEvent[];
+  bonusToday: boolean; playedToday: string[];
 };

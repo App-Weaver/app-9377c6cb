@@ -125,4 +125,88 @@ export const migrations = [
       `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS floor text NOT NULL DEFAULT 'oak'`,
     ],
   },
+{
+    id: "010_achievements_history",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS achievements (
+        user_id text NOT NULL,
+        achievement_id text NOT NULL,
+        unlocked_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, achievement_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS toy_tries (
+        user_id text NOT NULL,
+        item_id text NOT NULL,
+        PRIMARY KEY (user_id, item_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS meter_days (
+        user_id text NOT NULL,
+        day date NOT NULL,
+        min_fullness real NOT NULL,
+        last_fullness real NOT NULL,
+        PRIMARY KEY (user_id, day)
+      )`,
+      `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS stacks_finished integer NOT NULL DEFAULT 0`,
+      `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS last_hungry_at timestamptz`,
+      `CREATE INDEX IF NOT EXISTS completions_user_day_idx ON completions (user_id, completed_on)`,
+      `CREATE TABLE IF NOT EXISTS weekly_recaps (
+        user_id text NOT NULL,
+        week_start date NOT NULL,
+        body text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, week_start)
+      )`,
+    ],
+  },
+  {
+    id: "011_households",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS households (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        name text NOT NULL,
+        invite_code text NOT NULL UNIQUE,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS household_members (
+        household_id uuid NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+        user_id text NOT NULL UNIQUE,
+        display_name text NOT NULL,
+        joined_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (household_id, user_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS household_chores (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        household_id uuid NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+        title text NOT NULL,
+        difficulty smallint NOT NULL CHECK (difficulty BETWEEN 1 AND 4),
+        points integer NOT NULL,
+        recurrence text NOT NULL CHECK (recurrence IN ('once', 'daily', 'weekly')),
+        weekday smallint CHECK (weekday BETWEEN 0 AND 6),
+        assignee text,
+        created_by text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        completed_at timestamptz,
+        last_completed_on date,
+        completed_by text
+      )`,
+      `CREATE INDEX IF NOT EXISTS household_chores_household_idx ON household_chores (household_id)`,
+      `CREATE TABLE IF NOT EXISTS household_events (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        household_id uuid NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+        user_id text NOT NULL,
+        kind text NOT NULL CHECK (kind IN ('complete', 'join', 'leave', 'bonus', 'playdate', 'create')),
+        chore_id uuid,
+        detail text NOT NULL DEFAULT '',
+        coins integer NOT NULL DEFAULT 0,
+        on_day date NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE INDEX IF NOT EXISTS household_events_household_idx ON household_events (household_id, created_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS household_bonuses (
+        household_id uuid NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+        day date NOT NULL,
+        PRIMARY KEY (household_id, day)
+      )`,
+    ],
+  },
 ];

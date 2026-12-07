@@ -190,6 +190,25 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
                 <circle cx="84" cy="28" r="3" fill="#ef4444" />
               </g>
             )}
+            {acc === "goldcrown" && (
+              <g>
+                <path d="M58 36 L 62 8 L 74 24 L 84 2 L 94 24 L 106 8 L 110 36 Z" fill="#fde047" stroke="#a16207" strokeWidth="2" />
+                <path d="M58 36 H110 V30 H58 Z" fill="#eab308" />
+                <circle cx="84" cy="24" r="4" fill="#38bdf8" stroke="#0369a1" strokeWidth="1" />
+                <circle cx="68" cy="28" r="2.5" fill="#f472b6" />
+                <circle cx="100" cy="28" r="2.5" fill="#a78bfa" />
+                <circle cx="62" cy="8" r="2.5" fill="#fff" />
+                <circle cx="84" cy="2" r="2.5" fill="#fff" />
+                <circle cx="106" cy="8" r="2.5" fill="#fff" />
+              </g>
+            )}
+            {acc === "medal" && (
+              <g>
+                <path d="M70 92 L 80 112 M98 92 L 88 112" stroke="#2563eb" strokeWidth="6" strokeLinecap="round" />
+                <circle cx="84" cy="116" r="9" fill="#facc15" stroke="#a16207" strokeWidth="2" />
+                <path d="M84 110 l2 4 4 .5 -3 3 .8 4 -3.8 -2 -3.8 2 .8 -4 -3 -3 4 -.5 z" fill="#fff7cc" />
+              </g>
+            )}
             {acc === "santa" && (
               <g>
                 <path d="M58 36 Q 70 -6 116 0 Q 104 16 110 36 Z" fill="#dc2626" />

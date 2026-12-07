@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import {
   ALL_COSMETIC_IDS, CONSUMABLES, DECORATIONS, DECOR_SCALE_MAX, DECOR_SCALE_MIN, clampDecorScale, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
-  SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, normalizeChoreSort, normalizeLayout, pointsForDifficulty,
+  GOLDEN_BOWL, SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, findCosmetic, normalizeChoreSort, normalizeLayout, pointsForDifficulty,
 } from "@/lib/game";
 import { HttpError, withUser, readJson } from "@/lib/state";
 
@@ -83,9 +83,12 @@ function parseGuest(raw: unknown) {
   const inventory = CONSUMABLES.map((c) => ({ itemId: c.id, quantity: Math.round(num(inv[c.id], 0, 999, 0)) })).filter((i) => i.quantity > 0);
 
   const ownedIn = new Set(Array.isArray(data.owned) ? data.owned.filter((x): x is string => typeof x === "string") : []);
+  // Exclusive rewards are never imported; they are re-earned from the imported progress.
   const owned = ALL_COSMETIC_IDS.filter(
-    (id) => ownedIn.has(id) && !FREE_COSMETICS.includes(id),
+    (id) => ownedIn.has(id) && !FREE_COSMETICS.includes(id) && !findCosmetic(id)?.exclusive && id !== GOLDEN_BOWL,
   );
+  const toyIds = new Set(CONSUMABLES.filter((c) => c.kind === "toy").map((c) => c.id));
+  const toysTried = Array.isArray(data.toysTried) ? [...new Set(data.toysTried.filter((x): x is string => typeof x === "string" && toyIds.has(x)))] : [];
   const wearable = (kind: string, id: unknown, fallback: string) =>
     typeof id === "string" && (FREE_COSMETICS.includes(`${kind}:${id}`) || owned.includes(`${kind}:${id}`)) ? id : fallback;
 
@@ -120,8 +123,10 @@ function parseGuest(raw: unknown) {
     lastDecayAt: ts(p.lastDecayAt) ?? new Date().toISOString(),
     lastChoreAt: ts(p.lastChoreAt),
     lastBonusOn: day(p.lastBonusOn),
+    lastHungryAt: ts(p.lastHungryAt),
+    stacksFinished: Math.round(num(p.stacksFinished, 0, 10_000, 0)),
   };
-  return { profile, parentRows, childRows, completions, inventory, owned, toys, decor };
+  return { profile, parentRows, childRows, completions, inventory, owned, toys, decor, toysTried };
 }
 
 /**
@@ -160,7 +165,7 @@ export const POST = withUser(async (user, request) => {
     sql`
       UPDATE profiles SET cat_name = ${p.catName}, coins = ${p.coins}, health = ${p.health}, happiness = ${p.happiness},
         fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, wallpaper = ${p.wallpaper}, floor = ${p.floor}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb, chore_sort = ${JSON.stringify(p.choreSort)}::jsonb,
-        last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt},
+        last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt}, last_hungry_at = ${p.lastHungryAt}, stacks_finished = ${p.stacksFinished},
         last_login_bonus_on = GREATEST(last_login_bonus_on, ${p.lastBonusOn}::date)
       WHERE user_id = ${user.id}`,
     choreInsert(g.parentRows),
@@ -180,6 +185,7 @@ export const POST = withUser(async (user, request) => {
       INSERT INTO owned_cosmetics (user_id, item_id)
       SELECT ${user.id}, t FROM unnest(${g.owned}::text[]) AS t
       ON CONFLICT DO NOTHING`,
+    sql`INSERT INTO toy_tries (user_id, item_id) SELECT ${user.id}, t FROM unnest(${g.toysTried}::text[]) AS t ON CONFLICT DO NOTHING`,
     sql`
       INSERT INTO habitat_toys (user_id, item_id, health)
       SELECT ${user.id}, t.item_id, t.health

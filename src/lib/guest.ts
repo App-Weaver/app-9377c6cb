@@ -4,7 +4,8 @@ import {
   CONSUMABLES, DAILY_LOGIN_BONUS, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale, canBuyNow,
   FIXTURES, SUBTASK_POINTS, TOY_MAX_HEALTH, findCosmetic, toyHitDamage, clamp, clampFixture, decayMeters, normalizeLayout,
   pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
-  type AppState, type Chore, type Recurrence,
+  type AppState, type Chore, type Recurrence, ACHIEVEMENTS, HUNGRY_BELOW, earnedAchievements, wellFedDays, type AchievementStats,
+  type HistoryData,
 } from "./game";
 
 export const GUEST_STORAGE_KEY = "purr-guest-v1";
@@ -49,8 +50,14 @@ export type GuestData = {
     lastChoreAt: number | null;
     lastPetAt: number | null;
     lastBonusOn?: string | null;
+    lastHungryAt?: number | null;
+    stacksFinished?: number;
+    /** Per-day lowest and latest fullness, for the history chart. */
+    meterDays?: Record<string, { min: number; last: number }>;
     createdAt: number;
   };
+  toysTried?: string[];
+  achievements?: { id: string; at: number }[];
   chores: GuestChore[];
   completions: { choreId: string | null; coins: number; on: string; at: number }[];
   inventory: Record<string, number>;
@@ -150,6 +157,55 @@ function applyDecay(data: GuestData) {
   if (hoursElapsed < 0.1) return;
   const hoursSinceChore = (now - (p.lastChoreAt ?? p.createdAt)) / 3_600_000;
   Object.assign(p, decayMeters(p, hoursElapsed, hoursSinceChore), { lastDecayAt: now });
+  if (p.fullness < HUNGRY_BELOW) p.lastHungryAt = now;
+  recordFullness(data);
+}
+
+function recordFullness(data: GuestData) {
+  const p = data.profile;
+  const on = today();
+  const days = { ...(p.meterDays ?? {}) };
+  const prev = days[on];
+  days[on] = { min: Math.min(prev?.min ?? 100, p.fullness), last: p.fullness };
+  const cutoff = addDays(on, -60);
+  for (const d of Object.keys(days)) if (d < cutoff) delete days[d];
+  p.meterDays = days;
+}
+
+function statsOf(data: GuestData): AchievementStats {
+  return {
+    streak: streak(data, today()),
+    totalChores: data.completions.length,
+    stacksFinished: data.profile.stacksFinished ?? 0,
+    wellFedDays: wellFedDays(data.profile.lastHungryAt ?? null, data.profile.createdAt),
+    toysTried: data.toysTried ?? [],
+  };
+}
+
+/** Awards newly met badges and their exclusive cosmetics. */
+function unlockAchievements(data: GuestData) {
+  const have = new Set((data.achievements ?? []).map((a) => a.id));
+  for (const a of earnedAchievements(statsOf(data))) {
+    if (have.has(a.id)) continue;
+    data.achievements = [...(data.achievements ?? []), { id: a.id, at: Date.now() }];
+    if (!data.owned.includes(a.reward)) data.owned.push(a.reward);
+  }
+}
+
+function historyOf(data: GuestData): HistoryData {
+  const since = addDays(today(), -400);
+  const titles = new Map(data.chores.map((c) => [c.id, c]));
+  return {
+    completions: data.completions
+      .filter((c) => c.on >= since)
+      .map((c) => {
+        const chore = c.choreId ? titles.get(c.choreId) : undefined;
+        const parent = chore?.parentId ? titles.get(chore.parentId) : undefined;
+        return { choreId: c.choreId, title: chore?.title ?? "Deleted chore", parentTitle: parent?.title ?? null, coins: c.coins, on: c.on };
+      }),
+    meters: Object.entries(data.profile.meterDays ?? {}).map(([day, m]) => ({ day, min: Math.round(m.min), last: Math.round(m.last) })).sort((a, b) => a.day.localeCompare(b.day)),
+    today: today(),
+  };
 }
 
 function streak(data: GuestData, on: string) {
@@ -208,6 +264,8 @@ export function toAppState(data: GuestData): AppState {
     owned: [...data.owned],
     toys: data.toys.filter((t) => t.health > 0).map((t) => ({ id: t.id, itemId: t.itemId, health: t.health })),
     decor: data.decor.map((d) => ({ id: d.id, itemId: d.itemId, x: d.x, y: d.y, scale: clampDecorScale(Number.isFinite(d.scale) ? (d.scale as number) : 1), placed: d.placed })),
+    achievements: (data.achievements ?? []).filter((a) => ACHIEVEMENTS.some((x) => x.id === a.id)).map((a) => ({ id: a.id, unlockedAt: new Date(a.at).toISOString() })),
+    stats: statsOf(data),
   };
 }
 
@@ -215,6 +273,7 @@ export function toAppState(data: GuestData): AppState {
 export function loadGuestState(): AppState {
   const data = load();
   applyDecay(data);
+  unlockAchievements(data);
   save(data);
   return toAppState(data);
 }
@@ -416,6 +475,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       data.profile.coins += c.points;
       data.profile.happiness = Math.min(100, data.profile.happiness + 2 + c.points / 10);
       data.profile.lastChoreAt = now;
+      if (c.stackId && stackMembers(data, c.stackId).every((m) => isDone(m, on))) data.profile.stacksFinished = (data.profile.stacksFinished ?? 0) + 1;
       return { earned: c.points };
     },
   },
@@ -494,6 +554,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       }
       const cosmetic = findCosmetic(itemId);
       if (!cosmetic) throw new GuestError(404, "Item not found.");
+      if (cosmetic.exclusive) throw new GuestError(403, "This is an achievement reward. Earn its badge to unlock it.");
       if (cosmetic.price === 0) throw new GuestError(400, "That item is already free.");
       if (!canBuyNow(cosmetic)) throw new GuestError(400, SEASON_OVER);
       if (data.owned.includes(itemId)) throw new GuestError(400, "You already own this.");
@@ -537,6 +598,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       if (item.kind === "toy") {
         const toy = { id: crypto.randomUUID(), itemId, health: TOY_MAX_HEALTH, lastHitAt: null };
         data.toys.push(toy);
+        if (!(data.toysTried ?? []).includes(itemId)) data.toysTried = [...(data.toysTried ?? []), itemId];
         return { used: itemId, kind: item.kind, toyId: toy.id };
       }
       p.fullness = clamp(p.fullness + (item.effect.fullness ?? 0));
@@ -556,6 +618,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       p.fullness = clamp(p.fullness + (item.effect.fullness ?? 0));
       p.happiness = clamp(p.happiness + (item.effect.happiness ?? 0));
       p.health = clamp(p.health + (item.effect.health ?? 0));
+      recordFullness(data);
       return { ate: item.id };
     },
   },
@@ -622,6 +685,26 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       return {};
     },
   },
+  { method: "GET", pattern: /^\/api\/history$/, run: (data) => ({ history: historyOf(data) }) },
+  {
+    method: "GET",
+    pattern: /^\/api\/(recap|household)$/,
+    run: () => ({ recap: null, household: null }),
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/recap$/,
+    run: () => {
+      throw Object.assign(new GuestError(401, "Create a free account or sign in to get a weekly recap from your cat."), { aiState: "signin" });
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/household(\/.*)?$/,
+    run: () => {
+      throw new GuestError(401, "Create a free account or sign in to share a household.");
+    },
+  },
   {
     method: "POST",
     pattern: /^\/api\/ai$/,
@@ -644,6 +727,7 @@ export function guestApi(path: string, method: string, body: unknown): GuestResu
     applyDecay(data);
     const id = decodeURIComponent(path.match(route.pattern)?.[1] ?? "");
     const extra = route.run(data, body && typeof body === "object" && !Array.isArray(body) ? (body as Body) : {}, id);
+    unlockAchievements(data);
     save(data);
     return { ok: true, state: toAppState(data), ...(extra ?? {}) };
   } catch (err) {

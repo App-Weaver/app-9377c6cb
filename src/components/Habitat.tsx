@@ -1,17 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { CONSUMABLES, DECORATIONS, FIXTURE_MAX_Y, FLOORS, WALLPAPERS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
+import { ACHIEVEMENTS, CONSUMABLES, DECORATIONS, GOLDEN_BOWL, FIXTURE_MAX_Y, FLOORS, WALLPAPERS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
 import CatBed from "./CatBed";
 import CatSprite, { type CatPose } from "./CatSprite";
 import DecorIcon from "./DecorIcon";
 import DecorLayer from "./DecorLayer";
 import Draggable from "./Draggable";
 import WeatherWindow from "./WeatherWindow";
+import { GoldenBowlIcon } from "./RewardPreview";
 import { sfx, startPurr as startPurrSound, stopPurr } from "./sound";
 import type { Actions } from "./PurrApp";
 
-export type HabitatEvent = { type: "celebrate" | "purr" | "eat" | "play"; emoji?: string };
+export type FriendCat = { name: string; coat: string; accessory: string; owner: string };
+export type HabitatEvent = { type: "celebrate" | "purr" | "eat" | "play"; emoji?: string } | { type: "playdate"; friend: FriendCat };
+
+const PLAYDATE_MS = 45_000;
 
 type Props = {
   state: AppState;
@@ -79,6 +83,9 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const [bowlAt, setBowlAt] = useState<number | null>(null);
   const [wand, setWand] = useState<{ toyId: string; x: number; y: number } | null>(null);
   const [editingName, setEditingName] = useState(false);
+  /** A housemate's cat visiting for a playdate. */
+  const [friend, setFriend] = useState<{ cat: FriendCat; x: number; facing: "left" | "right"; until: number; hop: boolean } | null>(null);
+  const [shelfOpen, setShelfOpen] = useState(false);
   const [name, setName] = useState(p.catName);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busyUntil = useRef(0);
@@ -399,7 +406,10 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     () => ({
       trigger: (e: HabitatEvent) => {
         wakeUp();
-        if (e.type === "celebrate") {
+        if (e.type === "playdate") {
+          setFriend({ cat: e.friend, x: 85, facing: "left", until: Date.now() + PLAYDATE_MS, hop: false });
+          react("play", 2400, { emoji: "💞" });
+        } else if (e.type === "celebrate") {
           react("play", 2200, { emoji: "🪙" });
           setTimeout(() => float("💖", 2), 500);
         } else if (e.type === "purr") react("purr", 1800, { emoji: "💬" });
@@ -407,6 +417,22 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     }),
     [react, float, wakeUp],
   );
+
+  // The visiting cat chases yours around and pounces now and then until the playdate ends.
+  const visiting = friend !== null;
+  useEffect(() => {
+    if (!visiting) return;
+    const t = setInterval(() => {
+      setFriend((f) => {
+        if (!f) return f;
+        if (Date.now() > f.until) return null;
+        const target = clampX(xRef.current + (Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 18), 8, 92);
+        if (Math.random() < 0.3) float(Math.random() < 0.5 ? "💞" : "✨", 1);
+        return { ...f, x: target, facing: target > f.x ? "right" : "left", hop: Math.random() < 0.35 };
+      });
+    }, 2200);
+    return () => clearInterval(t);
+  }, [visiting, float]);
 
   // Rub back and forth = purr, quick poke = angry hiss, one long swipe = roll over.
   const gesture = useRef<{
@@ -665,6 +691,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const toysFull = state.toys.length >= MAX_HABITAT_TOYS;
   const storedDecor = state.decor.filter((d) => !d.placed);
   const decorFull = state.decor.filter((d) => d.placed).length >= MAX_PLACED_DECOR;
+  const goldenBowl = state.owned.includes(GOLDEN_BOWL);
+  const trophies = state.achievements.map((a) => ACHIEVEMENTS.find((x) => x.id === a.id)).filter((a) => a !== undefined);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
@@ -709,6 +737,44 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
         <DecorLayer decor={state.decor} sceneRef={sceneRef} actions={actions} />
 
+        {/* trophy shelf: one trophy per earned badge */}
+        <div className="absolute left-1/2 top-[7%] z-[3] -translate-x-1/2">
+          <button
+            type="button"
+            onClick={() => setShelfOpen((o) => !o)}
+            aria-expanded={shelfOpen}
+            aria-label={`Trophy shelf: ${trophies.length} of ${ACHIEVEMENTS.length} badges earned`}
+            className="group flex flex-col items-center transition hover:-translate-y-0.5 active:scale-95"
+          >
+            <span className="flex h-8 min-w-24 items-end justify-center gap-1 px-2">
+              {trophies.length === 0 ? (
+                <span className="text-xl opacity-30 grayscale" aria-hidden>🏆</span>
+              ) : (
+                trophies.map((a, i) => (
+                  <span key={a.id} className="trophy-pop text-2xl leading-none drop-shadow" style={{ animationDelay: `${i * 80}ms` }} aria-hidden>{a.emoji}</span>
+                ))
+              )}
+            </span>
+            <span className="block h-2 w-full min-w-28 rounded-sm bg-gradient-to-b from-amber-700 to-amber-900 shadow-md" />
+            <span className="flex w-full justify-between px-3" aria-hidden>
+              <span className="h-2 w-1 bg-amber-900/70" />
+              <span className="h-2 w-1 bg-amber-900/70" />
+            </span>
+          </button>
+          {shelfOpen && (
+            <div role="dialog" aria-label="Your trophies" className="pop-in absolute left-1/2 top-full z-30 mt-1 w-56 -translate-x-1/2 rounded-2xl bg-white p-3 text-left text-sm shadow-xl ring-1 ring-amber-200">
+              <p className="mb-1 font-extrabold text-amber-800">🏆 Trophy shelf · {trophies.length}/{ACHIEVEMENTS.length}</p>
+              {trophies.length === 0 ? (
+                <p className="text-xs text-orange-900/70">No badges yet. Check Progress under the To-Do tab to see how to earn them.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {trophies.map((a) => <li key={a.id} className="text-xs"><span aria-hidden>{a.emoji}</span> <b>{a.name}</b> · {a.rewardName}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* food bowl: set down when you feed the cat, gone once it has eaten */}
         {bowlItem && (
           <span
@@ -718,12 +784,19 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             role="img"
             aria-label={`Food bowl with ${bowlItem.name}`}
           >
+            {goldenBowl ? (
+              <span className="relative block">
+                <span className="absolute -top-4 left-1/2 z-[1] -translate-x-1/2 text-2xl leading-none">{bowlItem.emoji}</span>
+                <GoldenBowlIcon />
+              </span>
+            ) : (
             <span className="relative block h-7 w-16">
               <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-2xl leading-none">{bowlItem.emoji}</span>
               <span className="absolute inset-x-0 top-0 h-2.5 rounded-[50%] bg-amber-700 ring-2 ring-sky-600" />
               <span className="absolute inset-x-1 bottom-0 top-1 rounded-b-[2rem] bg-gradient-to-b from-sky-400 to-sky-600 shadow-md" />
               <span className="absolute inset-x-3 top-3.5 text-center text-[9px] font-black tracking-wider text-white/90">MEOW</span>
             </span>
+            )}
           </span>
         )}
 
@@ -797,6 +870,20 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           {pose === "angry" && <span className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-rose-500 px-2 py-0.5 text-xs font-black text-white shadow">Hsss!</span>}
           {pose === "purr" && <span className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-xs font-bold text-orange-900 shadow">purrr…</span>}
         </div>
+
+        {friend && (
+          <div
+            className="friend-cat pointer-events-none absolute bottom-[11%] z-[9] -translate-x-1/2"
+            style={{ left: `${friend.x}%`, transitionDuration: "1800ms" }}
+            role="img"
+            aria-label={`${friend.cat.name}, ${friend.cat.owner}'s cat, is visiting for a playdate`}
+          >
+            <div className={friend.hop ? "friend-hop" : ""} style={{ transform: friend.facing === "right" ? "scaleX(-1)" : undefined }}>
+              <CatSprite coat={friend.cat.coat} accessory={friend.cat.accessory} pose={friend.hop ? "jump" : "run"} mood="thriving" size={120} />
+            </div>
+            <span className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-violet-900 shadow">{friend.cat.name}</span>
+          </div>
+        )}
 
         {floaters.map((f) => (
           <span key={f.id} className="float-up pointer-events-none absolute bottom-[45%] z-20 text-2xl" style={{ left: `${f.x}%` }}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FLOORS, FREE_COSMETICS, WALLPAPERS, toyLifetime, type Accessory, type AppState, type Consumable, type Decoration, type Surface } from "@/lib/game";
+import { ACCESSORIES, COATS, achievementForReward, CONSUMABLES, DECORATIONS, FLOORS, FREE_COSMETICS, WALLPAPERS, toyLifetime, type Accessory, type AppState, type Consumable, type Decoration, type Surface } from "@/lib/game";
 import { sfx } from "./sound";
 import { useChristmas } from "./christmas";
 import DecorIcon from "./DecorIcon";
@@ -113,7 +113,8 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
               <div key={c.id} className={`card flex flex-col items-center p-3 ${equipped ? "ring-2 ring-plum" : ""}`}>
                 <CatSprite coat={c.id} accessory="none" pose="sit" mood="content" size={96} />
                 <p className="mt-1 text-center font-extrabold leading-tight">{c.name}</p>
-                <CosmeticButton id={id} price={c.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, c.name)} onEquip={() => equip(id)} />
+                {c.exclusive && <span className="text-[10px] font-bold uppercase tracking-wide text-amber-600">Achievement reward</span>}
+                <CosmeticButton id={id} price={c.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, c.name)} onEquip={() => equip(id)} exclusive={c.exclusive} />
               </div>
             );
           })}
@@ -187,7 +188,8 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
           <div className="absolute inset-x-0 bottom-0 h-[32%]" style={{ background: floor.background }} />
         </div>
         <p className="mt-1 text-center font-extrabold leading-tight">{s.season === "christmas" && "🎄 "}{s.name}</p>
-        <CosmeticButton id={id} price={s.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, s.name)} onEquip={() => equip(id)} labels={["In use", "Use"]} />
+        {s.exclusive && <span className="text-[10px] font-bold uppercase tracking-wide text-amber-600">Achievement reward</span>}
+        <CosmeticButton id={id} price={s.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, s.name)} onEquip={() => equip(id)} labels={["In use", "Use"]} exclusive={s.exclusive} />
       </div>
     );
   }
@@ -199,16 +201,25 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
       <div key={a.id} className={`card flex flex-col items-center p-3 ${equipped ? "ring-2 ring-plum" : ""}`}>
         <CatSprite coat={state.profile.coat} accessory={a.id} pose="sit" mood="content" size={96} />
         <p className="mt-1 text-center font-extrabold leading-tight">{a.emoji} {a.name}</p>
-        <CosmeticButton id={id} price={a.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, a.name)} onEquip={() => equip(id)} />
+        {a.exclusive && <span className="text-[10px] font-bold uppercase tracking-wide text-amber-600">Achievement reward</span>}
+        <CosmeticButton id={id} price={a.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, a.name)} onEquip={() => equip(id)} exclusive={a.exclusive} />
       </div>
     );
   }
 }
 
-function CosmeticButton(p: { id: string; price: number; owned: boolean; equipped: boolean; coins: number; busy: boolean; onBuy: () => void; onEquip: () => void; labels?: [string, string] }) {
+function CosmeticButton(p: { id: string; price: number; owned: boolean; equipped: boolean; coins: number; busy: boolean; onBuy: () => void; onEquip: () => void; labels?: [string, string]; exclusive?: boolean }) {
   const [on, use] = p.labels ?? ["Wearing", "Wear"];
   if (p.equipped) return <span className="mt-2 rounded-xl bg-violet-100 px-3 py-1.5 text-xs font-bold text-violet-800">{on}</span>;
   if (p.owned) return <button className="btn mt-2 bg-plum px-3 py-1.5 text-white" disabled={p.busy} onClick={p.onEquip}>{use}</button>;
+  if (p.exclusive) {
+    const badge = achievementForReward(p.id);
+    return (
+      <span className="mt-2 rounded-xl bg-amber-50 px-2 py-1.5 text-center text-[11px] font-bold leading-tight text-amber-800 ring-1 ring-amber-200" title={badge?.description}>
+        🔒 Earn {badge ? `${badge.emoji} ${badge.name}` : "a badge"}
+      </span>
+    );
+  }
   return (
     <button className="btn-primary mt-2 px-3 py-1.5" disabled={p.coins < p.price || p.busy} onClick={p.onBuy}>
       🪙 {p.price}

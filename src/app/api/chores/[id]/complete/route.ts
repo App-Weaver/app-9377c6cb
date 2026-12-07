@@ -50,6 +50,19 @@ export const POST = withUser(async (user, _request, params) => {
     if (blocker) throw new HttpError(409, `Finish “${blocker.title}” first. It comes earlier in this stack.`);
     return { earned: 0 };
   }
+  // Count a stack as finished when this completion leaves none of its chores open.
+  await sql`
+    WITH today AS (
+      SELECT (now() AT TIME ZONE (SELECT timezone FROM profiles WHERE user_id = ${user.id}))::date AS d
+    ),
+    me AS (SELECT stack_id FROM chores WHERE id = ${id} AND user_id = ${user.id} AND stack_id IS NOT NULL)
+    UPDATE profiles SET stacks_finished = stacks_finished + 1
+    WHERE user_id = ${user.id} AND EXISTS (SELECT 1 FROM me) AND NOT EXISTS (
+      SELECT 1 FROM chores p WHERE p.user_id = ${user.id} AND p.stack_id = (SELECT stack_id FROM me)
+        AND NOT COALESCE(CASE p.recurrence
+          WHEN 'daily' THEN p.last_completed_on = (SELECT d FROM today)
+          WHEN 'weekly' THEN p.last_completed_on >= (SELECT d FROM today) - ((EXTRACT(DOW FROM (SELECT d FROM today))::int - p.weekday + 7) % 7)
+          ELSE p.completed_at IS NOT NULL END, false))`;
   return { earned: Number(rows[0].earned) };
 });
 

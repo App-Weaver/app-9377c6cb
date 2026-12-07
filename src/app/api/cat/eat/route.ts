@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { CONSUMABLES } from "@/lib/game";
-import { withUser } from "@/lib/state";
+import { recordFullness, withUser } from "@/lib/state";
 
 /** The cat eats whatever is in its bowl; the empty bowl is then cleared away. */
 export const POST = withUser(async (user) => {
@@ -19,6 +19,7 @@ export const POST = withUser(async (user) => {
       happiness = LEAST(100, happiness + ${happiness}),
       health = LEAST(100, health + ${health})
     WHERE user_id = ${user.id} AND bowl_item = ${item.id}
-    RETURNING 1`;
+    RETURNING timezone, fullness`;
+  if (rows[0]) await recordFullness(user.id, String(rows[0].timezone), Number(rows[0].fullness));
   return { ate: rows.length > 0 ? item.id : null };
 });

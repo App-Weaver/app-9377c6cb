@@ -44,6 +44,7 @@ export const POST = withUser(async (user, request) => {
       if (n >= MAX_HABITAT_TOYS) throw new HttpError(409, `The habitat already has ${MAX_HABITAT_TOYS} toys. Let your cat wear one out first!`);
       throw outOfStock;
     }
+    await sql`INSERT INTO toy_tries (user_id, item_id) VALUES (${user.id}, ${itemId}) ON CONFLICT DO NOTHING`;
     return { used: itemId, kind: item.kind, toyId: String(rows[0].id) };
   }
 

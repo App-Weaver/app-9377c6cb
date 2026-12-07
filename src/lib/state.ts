@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getSessionUser, type SessionUser } from "@/lib/auth/server";
-import { decayMeters, normalizeChoreSort, normalizeLayout, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
+import { ACHIEVEMENTS, HUNGRY_BELOW, decayMeters, earnedAchievements, normalizeChoreSort, normalizeLayout, wellFedDays, type AchievementStats, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
 
 type ProfileRow = {
   user_id: string;
@@ -21,6 +21,8 @@ type ProfileRow = {
   bowl_item: string | null;
   layout: unknown;
   chore_sort: unknown;
+  stacks_finished: number;
+  last_hungry_at: string | null;
   created_at: string;
 };
 
@@ -59,22 +61,39 @@ export async function syncProfile(userId: string): Promise<ProfileRow> {
   const [row] = (await sql`SELECT * FROM profiles WHERE user_id = ${userId}`) as ProfileRow[];
   const now = Date.now();
   const hoursElapsed = (now - new Date(row.last_decay_at).getTime()) / 3_600_000;
-  if (hoursElapsed < 0.1) return row;
+  if (hoursElapsed < 0.1) {
+    await recordFullness(userId, row.timezone, row.fullness);
+    return row;
+  }
   const lastActive = new Date(row.last_chore_at ?? row.created_at).getTime();
   const hoursSinceChore = (now - lastActive) / 3_600_000;
   const next = decayMeters(row, hoursElapsed, hoursSinceChore);
+  const hungry = next.fullness < HUNGRY_BELOW;
   const [updated] = (await sql`
     UPDATE profiles
-    SET health = ${next.health}, happiness = ${next.happiness}, fullness = ${next.fullness}, last_decay_at = now()
+    SET health = ${next.health}, happiness = ${next.happiness}, fullness = ${next.fullness}, last_decay_at = now(),
+      last_hungry_at = CASE WHEN ${hungry} THEN now() ELSE last_hungry_at END
     WHERE user_id = ${userId} AND last_decay_at = ${row.last_decay_at}
     RETURNING *`) as ProfileRow[];
+  if (updated) await recordFullness(userId, updated.timezone, updated.fullness);
   return updated ?? row;
+}
+
+/** Keeps a per-day low/latest fullness log for the history chart. */
+export async function recordFullness(userId: string, timezone: string, fullness: number) {
+  const sql = await db();
+  await sql`
+    INSERT INTO meter_days (user_id, day, min_fullness, last_fullness)
+    VALUES (${userId}, (now() AT TIME ZONE ${timezone})::date, ${fullness}, ${fullness})
+    ON CONFLICT (user_id, day) DO UPDATE SET
+      min_fullness = LEAST(meter_days.min_fullness, EXCLUDED.min_fullness),
+      last_fullness = EXCLUDED.last_fullness`;
 }
 
 export async function loadState(user: SessionUser): Promise<AppState> {
   const sql = await db();
   const p = await syncProfile(user.id);
-  const [choreRows, invRows, ownedRows, statRows, toyRows, decorRows] = (await Promise.all([
+  const [choreRows, invRows, ownedRows, statRows, toyRows, decorRows, achRows, triedRows] = (await Promise.all([
     sql`
       WITH today AS (SELECT (now() AT TIME ZONE ${p.timezone})::date AS d)
       SELECT id, parent_id, title, notes, difficulty, points, recurrence, weekday, created_at, priority, sort_order, stack_id, stack_pos,
@@ -95,6 +114,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
       latest AS (SELECT grp FROM ranked ORDER BY completed_on DESC LIMIT 1)
       SELECT
         (SELECT count(*)::int FROM completions WHERE user_id = ${user.id} AND completed_on = (SELECT d FROM today)) AS completed_today,
+        (SELECT count(*)::int FROM completions WHERE user_id = ${user.id}) AS total_chores,
         COALESCE((
           SELECT count(*)::int FROM ranked
           WHERE grp = (SELECT grp FROM latest)
@@ -102,13 +122,17 @@ export async function loadState(user: SessionUser): Promise<AppState> {
         ), 0) AS streak`,
     sql`SELECT id, item_id, health FROM habitat_toys WHERE user_id = ${user.id} AND health > 0 ORDER BY created_at ASC`,
     sql`SELECT id, item_id, x, y, scale, placed FROM habitat_decor WHERE user_id = ${user.id} ORDER BY created_at ASC`,
+    sql`SELECT achievement_id, unlocked_at FROM achievements WHERE user_id = ${user.id} ORDER BY unlocked_at ASC`,
+    sql`SELECT item_id FROM toy_tries WHERE user_id = ${user.id}`,
   ])) as [
     Record<string, unknown>[],
     { item_id: string; quantity: number }[],
     { item_id: string }[],
-    { completed_today: number; streak: number }[],
+    { completed_today: number; total_chores: number; streak: number }[],
     { id: string; item_id: string; health: number }[],
     { id: string; item_id: string; x: number; y: number; scale: number; placed: boolean }[],
+    { achievement_id: string; unlocked_at: string }[],
+    { item_id: string }[],
   ];
 
   const chores: Chore[] = choreRows.map((r) => ({
@@ -147,6 +171,28 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     layout: normalizeLayout(p.layout),
     choreSort: normalizeChoreSort(p.chore_sort),
   };
+  const stats: AchievementStats = {
+    streak: profile.streak,
+    totalChores: statRows[0]?.total_chores ?? 0,
+    stacksFinished: p.stacks_finished ?? 0,
+    wellFedDays: wellFedDays(p.last_hungry_at ? new Date(p.last_hungry_at).getTime() : null, new Date(p.created_at).getTime()),
+    toysTried: triedRows.map((r) => r.item_id),
+  };
+  const owned = ownedRows.map((r) => r.item_id);
+  const achievements = achRows.map((r) => ({ id: r.achievement_id, unlockedAt: new Date(r.unlocked_at).toISOString() }));
+  // Award newly met badges and their exclusive cosmetics.
+  const fresh = earnedAchievements(stats).filter((a) => !achievements.some((x) => x.id === a.id));
+  if (fresh.length) {
+    const ids = fresh.map((a) => a.id);
+    const rewards = fresh.map((a) => a.reward);
+    const inserted = (await sql`
+      INSERT INTO achievements (user_id, achievement_id)
+      SELECT ${user.id}, unnest(${ids}::text[]) ON CONFLICT DO NOTHING
+      RETURNING achievement_id, unlocked_at`) as { achievement_id: string; unlocked_at: string }[];
+    await sql`INSERT INTO owned_cosmetics (user_id, item_id) SELECT ${user.id}, unnest(${rewards}::text[]) ON CONFLICT DO NOTHING`;
+    for (const r of inserted) achievements.push({ id: r.achievement_id, unlockedAt: new Date(r.unlocked_at).toISOString() });
+    for (const reward of rewards) if (!owned.includes(reward)) owned.push(reward);
+  }
   const toys: HabitatToy[] = toyRows.map((r) => ({ id: String(r.id), itemId: r.item_id, health: Number(r.health) }));
 
   return {
@@ -154,9 +200,11 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     profile,
     chores,
     inventory: Object.fromEntries(invRows.map((r) => [r.item_id, r.quantity])),
-    owned: ownedRows.map((r) => r.item_id),
+    owned,
     toys,
     decor: decorRows.map((r) => ({ id: String(r.id), itemId: r.item_id, x: Number(r.x), y: Number(r.y), scale: Number(r.scale ?? 1), placed: Boolean(r.placed) })),
+    achievements: achievements.filter((a) => ACHIEVEMENTS.some((x) => x.id === a.id)),
+    stats,
   };
 }
 

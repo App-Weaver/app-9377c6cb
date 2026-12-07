@@ -11,10 +11,13 @@ import ChoreList from "./ChoreList";
 import ChatPanel from "./ChatPanel";
 import { dismissChristmasBanner, useChristmas } from "./christmas";
 import Habitat, { type HabitatEvent, type HabitatHandle } from "./Habitat";
+import HouseholdPanel from "./HouseholdPanel";
+import ProgressPanel from "./ProgressPanel";
 import Store from "./Store";
 import { sfx, toggleSound, unlockAudio, useSoundOn } from "./sound";
 
-export type Tab = "todo" | "habitat" | "chat" | "store";
+export type Tab = "todo" | "habitat" | "chat" | "store" | "progress" | "home";
+type LeftTab = "todo" | "progress" | "home" | "chat";
 export type AiStatus = { state: "ok" | "disabled" | "quota" | "signin" | "rate_limited" | "unavailable"; message?: string };
 
 export const GUEST_AI_STATUS: AiStatus = { state: "signin", message: "Create a free account or sign in to get AI help from your cat." };
@@ -30,6 +33,8 @@ export type Actions = {
 };
 
 type Toast = { id: number; msg: string; tone: "info" | "error" | "success" };
+
+const LEFT_LABELS: Record<LeftTab, string> = { todo: "✅ To-Do", progress: "📈 Progress", home: "🏡 Home", chat: "💬 Ask" };
 
 function reminderFor(state: AppState): string | null {
   const p = state.profile;
@@ -48,7 +53,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   const router = useRouter();
   const [state, setState] = useState<AppState>(initial);
   const [tab, setTab] = useState<Tab>("todo");
-  const [leftTab, setLeftTab] = useState<"todo" | "chat">("todo");
+  const [leftTab, setLeftTab] = useState<LeftTab>("todo");
   const [rightTab, setRightTab] = useState<"habitat" | "store">("habitat");
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [ai, setAi] = useState<AiStatus>(guest ? GUEST_AI_STATUS : { state: "ok" });
@@ -257,13 +262,14 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
       <div className="flex min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:grid-rows-[auto_1fr]">
         {/* Desktop: left column tabs (chores / chat) */}
         <div className="hidden shrink-0 gap-1 border-r border-orange-100 bg-white/50 p-3 pb-2 lg:col-start-1 lg:row-start-1 lg:flex">
-          {(["todo", "chat"] as const).map((t) => (
+          {(["todo", "progress", "home", "chat"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setLeftTab(t)}
-              className={`flex-1 rounded-xl px-3 py-2 text-sm font-bold ${leftTab === t ? "bg-accent text-white" : "bg-orange-50 text-orange-900 hover:bg-orange-100"}`}
+              aria-pressed={leftTab === t}
+              className={`flex-1 truncate rounded-xl px-2 py-2 text-sm font-bold transition active:scale-95 ${leftTab === t ? "bg-accent text-white" : "bg-orange-50 text-orange-900 hover:bg-orange-100"}`}
             >
-              {t === "todo" ? "✅ To-Do List" : `💬 Ask ${state.profile.catName}`}
+              {LEFT_LABELS[t]}
             </button>
           ))}
         </div>
@@ -272,6 +278,22 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
         </section>
         <section className={`${tab === "chat" ? "flex" : "hidden"} ${leftTab === "chat" ? "lg:flex" : "lg:hidden"} min-h-0 flex-1 flex-col lg:col-start-1 lg:row-start-2 lg:border-r lg:border-orange-100 lg:bg-white/50`}>
           <ChatPanel catName={state.profile.catName} actions={actions} />
+        </section>
+
+        <section className={`${tab === "progress" ? "flex" : "hidden"} ${leftTab === "progress" ? "lg:flex" : "lg:hidden"} min-h-0 flex-1 flex-col lg:col-start-1 lg:row-start-2 lg:border-r lg:border-orange-100 lg:bg-white/50`}>
+          {(tab === "progress" || leftTab === "progress") && <ProgressPanel state={state} actions={actions} guest={guest} />}
+        </section>
+        <section className={`${tab === "home" ? "flex" : "hidden"} ${leftTab === "home" ? "lg:flex" : "lg:hidden"} min-h-0 flex-1 flex-col lg:col-start-1 lg:row-start-2 lg:border-r lg:border-orange-100 lg:bg-white/50`}>
+          {(tab === "home" || leftTab === "home") && (
+            <HouseholdPanel
+              actions={actions}
+              guest={guest}
+              onPlaydate={() => {
+                setTab("habitat");
+                setRightTab("habitat");
+              }}
+            />
+          )}
         </section>
 
         {/* Right column (desktop) / habitat + store (mobile) */}
@@ -296,18 +318,20 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
         </section>
       </div>
 
-      <nav className="grid shrink-0 grid-cols-4 border-t border-orange-100 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Main">
+      <nav className="grid shrink-0 grid-cols-6 border-t border-orange-100 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Main">
         {([
           ["todo", "✅", "To-Do"],
           ["habitat", "🐱", "Habitat"],
-          ["chat", "💬", `Ask ${state.profile.catName.slice(0, 8)}`],
+          ["progress", "📈", "Progress"],
+          ["home", "🏡", "Home"],
+          ["chat", "💬", "Ask"],
           ["store", "🛍️", "Store"],
         ] as const).map(([t, icon, label]) => (
           <button
             key={t}
             onClick={() => setTab(t)}
             aria-current={tab === t ? "page" : undefined}
-            className={`flex flex-col items-center gap-0.5 py-2 text-xs font-bold ${tab === t ? "text-accent-dark" : "text-orange-900/50"}`}
+            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold transition active:scale-90 ${tab === t ? "text-accent-dark" : "text-orange-900/50"}`}
           >
             <span className={`text-xl transition ${tab === t ? "scale-110" : ""}`}>{icon}</span>
             {label}

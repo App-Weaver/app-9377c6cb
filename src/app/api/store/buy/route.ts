@@ -50,6 +50,7 @@ export const POST = withUser(async (user, request) => {
   }
   const cosmetic = findCosmetic(itemId);
   if (!cosmetic) throw new HttpError(404, "Item not found.");
+  if (cosmetic.exclusive) throw new HttpError(403, "This is an achievement reward. Earn its badge to unlock it.");
   if (cosmetic.price === 0) throw new HttpError(400, "That item is already free.");
   if (!canBuyNow(cosmetic)) throw new HttpError(400, SEASON_OVER);
 
