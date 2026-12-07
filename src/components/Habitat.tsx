@@ -1015,6 +1015,12 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
 function Meter({ label, icon, value, color, hint }: { label: string; icon: string; value: number; color: string; hint?: string }) {
   const low = value < 30;
+  const [prev, setPrev] = useState(value);
+  const [dips, setDips] = useState(0);
+  if (value !== prev) {
+    if (value < prev - 0.5) setDips(dips + 1);
+    setPrev(value);
+  }
   return (
     <div className={`card p-2.5 ${low ? "ring-2 ring-rose-300" : ""}`}>
       <p className="truncate whitespace-nowrap text-xs font-bold">{icon} {label}</p>
@@ -1022,7 +1028,7 @@ function Meter({ label, icon, value, color, hint }: { label: string; icon: strin
         <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-orange-100" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
           <div className={`h-full rounded-full ${color} transition-all duration-700`} style={{ width: `${value}%` }} />
         </div>
-        <span className={`shrink-0 whitespace-nowrap text-[11px] font-bold ${low ? "text-rose-600" : "text-orange-900/60"}`}>{hint ?? `${value}%`}</span>
+        <span key={dips} className={`shrink-0 whitespace-nowrap text-[11px] font-bold ${dips ? "meter-dip" : ""} ${low ? "text-rose-600" : "text-orange-900/60"}`}>{hint ?? `${value}%`}</span>
       </div>
     </div>
   );

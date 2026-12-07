@@ -514,3 +514,8 @@ body {
   .cat-grow, .xp-fill, .trick-btn { transition: none; }
   .quick-add-busy { animation: none; background-image: none; }
 }
+
+/* A meter value nudges down briefly when it drops. */
+.meter-dip { display: inline-block; animation: meterDip 700ms ease-out; }
+@keyframes meterDip { 0% { transform: translateY(0); color: #e11d48; } 35% { transform: translateY(2px); color: #e11d48; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .meter-dip { animation: none; } }

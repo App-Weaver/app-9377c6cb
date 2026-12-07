@@ -59,7 +59,8 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 export async function syncProfile(userId: string): Promise<ProfileRow> {
   const sql = await db();
   await sql`INSERT INTO profiles (user_id) VALUES (${userId}) ON CONFLICT (user_id) DO NOTHING`;
-  const [row] = (await sql`SELECT * FROM profiles WHERE user_id = ${userId}`) as ProfileRow[];
+  // decay_key keeps the full microsecond timestamp; JS Dates would drop it and never match below.
+  const [row] = (await sql`SELECT *, last_decay_at::text AS decay_key FROM profiles WHERE user_id = ${userId}`) as (ProfileRow & { decay_key: string })[];
   const now = Date.now();
   const hoursElapsed = (now - new Date(row.last_decay_at).getTime()) / 3_600_000;
   if (hoursElapsed < 0.1) {
@@ -74,7 +75,7 @@ export async function syncProfile(userId: string): Promise<ProfileRow> {
     UPDATE profiles
     SET health = ${next.health}, happiness = ${next.happiness}, fullness = ${next.fullness}, last_decay_at = now(),
       last_hungry_at = CASE WHEN ${hungry} THEN now() ELSE last_hungry_at END
-    WHERE user_id = ${userId} AND last_decay_at = ${row.last_decay_at}
+    WHERE user_id = ${userId} AND last_decay_at::text = ${row.decay_key}
     RETURNING *`) as ProfileRow[];
   if (updated) await recordFullness(userId, updated.timezone, updated.fullness);
   return updated ?? row;
