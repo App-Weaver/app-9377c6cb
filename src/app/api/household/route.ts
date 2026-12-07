@@ -44,7 +44,7 @@ export const POST = withUser(async (user, request) => {
     if (!current) return { household: null };
     const hid = current.household_id;
     await addEvent(sql, hid, user.id, "leave", today);
-    await sql`UPDATE household_chores SET assignee = NULL WHERE household_id = ${hid} AND assignee = ${user.id}`;
+    await sql`UPDATE household_chores SET assignee = NULL, assignees = array_remove(assignees, ${user.id}) WHERE household_id = ${hid} AND ${user.id} = ANY(assignees)`;
     await sql`DELETE FROM household_members WHERE household_id = ${hid} AND user_id = ${user.id}`;
     await sql`DELETE FROM households WHERE id = ${hid} AND NOT EXISTS (SELECT 1 FROM household_members WHERE household_id = ${hid})`;
   } else {

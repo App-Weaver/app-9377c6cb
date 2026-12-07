@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DIFFICULTIES, HOUSEHOLD_ALL_DONE_BONUS, PLAYDATE_HAPPINESS, WEEKDAYS, type Household, type HouseholdChore, type HouseholdEvent, type Recurrence } from "@/lib/game";
 import { api } from "./api";
+import AssigneePicker from "./AssigneePicker";
 import CatSprite from "./CatSprite";
 import type { Actions } from "./PurrApp";
 
@@ -79,7 +80,7 @@ function Setup({ run }: { run: Run }) {
       <div className="card fade-up p-4">
         <h2 className="text-lg font-extrabold">🏡 Shared household</h2>
         <p className="mt-1 text-sm text-orange-900/70">
-          Everyone keeps their own cat and coins. Share chores or assign them, see who did what, and when every household chore is done, each person who helped gets +{HOUSEHOLD_ALL_DONE_BONUS} coins.
+          Everyone keeps their own cat and coins. Share chores or assign them to one or more people, see who did what, and when every household chore is done, each person who helped gets +{HOUSEHOLD_ALL_DONE_BONUS} coins.
         </p>
         <label className="mt-3 block text-xs font-bold text-orange-900/70">
           Your name in the household
@@ -195,7 +196,21 @@ function HouseholdView({ h, run, actions, onPlaydate }: { h: Household; run: Run
             : `Finish every chore for today and each person who did one gets +${HOUSEHOLD_ALL_DONE_BONUS} coins.`}
         </p>
         <ul className="mt-3 space-y-2">
-          {h.chores.map((c) => <ChoreRow key={c.id} c={c} me={h.me} nameOf={nameOf} run={run} actions={actions} />)}
+          {stackUnits(h.chores).map((u) =>
+            u.length === 1 && !u[0].stackId ? (
+              <ChoreRow key={u[0].id} c={u[0]} h={h} nameOf={nameOf} run={run} actions={actions} />
+            ) : (
+              <li key={u[0].id} className="fade-up rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/60 p-2">
+                <p className="mb-2 flex items-center justify-between px-1 text-xs font-extrabold uppercase tracking-wide text-violet-900/70">
+                  <span>📚 Stack · do in order</span>
+                  <span className="font-bold normal-case tracking-normal text-violet-900/60">{u.filter((c) => c.done).length}/{u.length} done</span>
+                </p>
+                <ul className="space-y-2">
+                  {u.map((c, i) => <ChoreRow key={c.id} c={c} h={h} nameOf={nameOf} run={run} actions={actions} step={i + 1} />)}
+                </ul>
+              </li>
+            ),
+          )}
         </ul>
         <AddChore members={h.members} run={run} />
       </div>
@@ -226,47 +241,120 @@ function HouseholdView({ h, run, actions, onPlaydate }: { h: Household; run: Run
   );
 }
 
-function ChoreRow({ c, me, nameOf, run, actions }: { c: HouseholdChore; me: string; nameOf: (id: string | null) => string; run: Run; actions: Actions }) {
+/** Groups chores that share a stack (they arrive in stack order) so they show together. */
+function stackUnits(chores: HouseholdChore[]) {
+  const units: HouseholdChore[][] = [];
+  for (const c of chores) {
+    const last = units[units.length - 1];
+    if (c.stackId && last?.[0].stackId === c.stackId) last.push(c);
+    else units.push([c]);
+  }
+  return units;
+}
+
+function ChoreRow({ c, h, nameOf, run, actions, step }: { c: HouseholdChore; h: Household; nameOf: (id: string | null) => string; run: Run; actions: Actions; step?: number }) {
+  const me = h.me;
   const [pending, setPending] = useState<boolean | null>(null);
   const [burst, setBurst] = useState(0);
-  const done = pending ?? c.done;
-  const mine = c.assignee === null || c.assignee === me;
-  const canToggle = done ? c.doneBy === me : mine;
+  const [editing, setEditing] = useState(false);
+  const [picked, setPicked] = useState<string[]>(c.assignees);
+  const assigned = c.assignees.length > 0;
+  const mineDone = assigned ? c.doneUsers.includes(me) : c.done;
+  const checked = pending ?? mineDone;
+  // Optimistically finished when I'm the last assignee left (or it's shared and I just did it).
+  const done = c.done || (pending === true && (!assigned || c.assignees.every((a) => a === me || c.doneUsers.includes(a))));
+  const canToggle = assigned
+    ? c.assignees.includes(me) && (mineDone || !c.lockedBy)
+    : c.done ? c.doneBy === me : !c.lockedBy;
+  const blockedTitle = canToggle
+    ? undefined
+    : c.lockedBy && !checked ? `Finish “${c.lockedBy}” first`
+    : assigned && !c.assignees.includes(me) ? `Assigned to ${c.assignees.map(nameOf).join(", ")}`
+    : `Done by ${nameOf(c.doneBy)}`;
   async function toggle() {
-    const next = !done;
+    const next = !checked;
     setPending(next);
     if (next) setBurst((b) => b + 1);
     const res = await run(`/api/household/chores/${c.id}/complete`, next ? "POST" : "DELETE");
     setPending(null);
     if (!res || !next) return;
     actions.catEvent({ type: "celebrate" });
-    actions.toast(res.allDoneBonus ? `+${res.earned} coins, and +${HOUSEHOLD_ALL_DONE_BONUS} household bonus! Everything's done 🎉` : `+${res.earned} coins!`, "success");
+    const waiting = Number(res.waitingOn ?? 0);
+    actions.toast(
+      res.allDoneBonus ? `+${res.earned} coins, and +${HOUSEHOLD_ALL_DONE_BONUS} household bonus! Everything's done 🎉`
+      : waiting > 0 ? `+${res.earned} coins! Waiting on ${waiting} more ${waiting === 1 ? "person" : "people"} to finish it.`
+      : `+${res.earned} coins!`,
+      "success",
+    );
   }
+  async function saveAssignees() {
+    const res = await run(`/api/household/chores/${c.id}`, "PATCH", { assignees: picked });
+    if (res) setEditing(false);
+  }
+  const label = (id: string) => (id === me ? "You" : nameOf(id));
   return (
-    <li className={`fade-up flex items-center gap-3 rounded-xl px-2 py-2 ring-1 transition-colors ${done ? "bg-emerald-50/60 ring-emerald-100" : "bg-white ring-orange-100"}`}>
-      <button
-        onClick={() => void toggle()}
-        disabled={!canToggle || pending !== null}
-        aria-pressed={done}
-        aria-label={done ? `Mark “${c.title}” not done` : `Complete “${c.title}”`}
-        title={!canToggle ? (done ? `Done by ${nameOf(c.doneBy)}` : `Assigned to ${nameOf(c.assignee)}`) : undefined}
-        className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 transition active:scale-90 disabled:cursor-not-allowed ${done ? "border-emerald-500 bg-emerald-500 text-white" : "border-orange-300 bg-white hover:border-emerald-400"} ${!canToggle && !done ? "opacity-40" : ""}`}
-      >
-        {done && <span key={burst} className="check-pop text-sm font-black">✓</span>}
-        {done && burst > 0 && <span key={`b${burst}`} className="check-burst pointer-events-none absolute inset-0 rounded-full ring-2 ring-emerald-400" />}
-      </button>
-      <div className="min-w-0 flex-1">
-        <p className={`truncate text-sm font-bold ${done ? "text-orange-900/50 line-through" : ""}`}>{c.title}</p>
-        <p className="flex flex-wrap gap-1 text-[11px] text-orange-900/60">
-          <span className={`rounded-full px-1.5 ${c.assignee ? "bg-violet-100 text-violet-800" : "bg-sky-100 text-sky-800"}`}>{c.assignee ? (c.assignee === me ? "You" : nameOf(c.assignee)) : "Shared"}</span>
-          {c.recurrence === "daily" && <span>Daily</span>}
-          {c.recurrence === "weekly" && c.weekday !== null && <span>Every {WEEKDAYS[c.weekday]}</span>}
-          <span>🪙 {c.points}</span>
-          {done && c.doneBy && <span>· done by {c.doneBy === me ? "you" : nameOf(c.doneBy)}</span>}
-        </p>
+    <li className={`fade-up rounded-xl px-2 py-2 ring-1 transition-colors ${done ? "bg-emerald-50/60 ring-emerald-100" : "bg-white ring-orange-100"} ${c.lockedBy && !done ? "opacity-70" : ""}`}>
+      <div className="flex items-center gap-3">
+        <button
+          onClick={() => void toggle()}
+          disabled={!canToggle || pending !== null}
+          aria-pressed={checked}
+          aria-label={checked ? `Mark “${c.title}” not done` : `Complete “${c.title}”`}
+          title={blockedTitle}
+          className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 transition active:scale-90 disabled:cursor-not-allowed ${checked ? "border-emerald-500 bg-emerald-500 text-white" : done ? "border-emerald-300 bg-emerald-100 text-emerald-600" : "border-orange-300 bg-white hover:border-emerald-400"} ${!canToggle && !checked && !done ? "opacity-40" : ""}`}
+        >
+          {(checked || done) && <span key={burst} className="check-pop text-sm font-black">✓</span>}
+          {checked && burst > 0 && <span key={`b${burst}`} className="check-burst pointer-events-none absolute inset-0 rounded-full ring-2 ring-emerald-400" />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className={`truncate text-sm font-bold ${done ? "text-orange-900/50 line-through" : ""}`}>
+            {step !== undefined && <span className="mr-1 text-violet-700/70">{step}.</span>}
+            {c.title}
+          </p>
+          <p className="flex flex-wrap items-center gap-1 text-[11px] text-orange-900/60">
+            {assigned ? (
+              c.assignees.map((a) => {
+                const did = c.doneUsers.includes(a) || (a === me && pending === true);
+                return (
+                  <span key={a} className={`rounded-full px-1.5 transition-colors duration-300 ${did ? "bg-emerald-100 text-emerald-800" : "bg-violet-100 text-violet-800"}`}>
+                    {did && <span key={`${a}${burst}`} aria-hidden className="check-pop mr-0.5 inline-block">✓</span>}
+                    {label(a)}
+                    <span className="sr-only">{did ? " (done)" : " (not yet)"}</span>
+                  </span>
+                );
+              })
+            ) : (
+              <span className="rounded-full bg-sky-100 px-1.5 text-sky-800">Shared</span>
+            )}
+            {c.assignees.length > 1 && <span>{c.doneUsers.length}/{c.assignees.length} done</span>}
+            {c.recurrence === "daily" && <span>Daily</span>}
+            {c.recurrence === "weekly" && c.weekday !== null && <span>Every {WEEKDAYS[c.weekday]}</span>}
+            <span>🪙 {c.points}</span>
+            {done && c.doneBy && <span>· done by {c.doneBy === me ? "you" : nameOf(c.doneBy)}</span>}
+            {c.lockedBy && !done && <span>· after “{c.lockedBy}”</span>}
+          </p>
+        </div>
+        <button
+          onClick={() => { setPicked(c.assignees); setEditing((e) => !e); }}
+          aria-expanded={editing}
+          className={`rounded-lg px-1.5 py-0.5 text-sm transition hover:bg-violet-50 active:scale-90 ${editing ? "bg-violet-100" : "text-orange-900/40"}`}
+          aria-label={`Change who does “${c.title}”`}
+          title="Change who does this"
+        >
+          👥
+        </button>
+        {c.createdBy === me && !done && (
+          <button onClick={() => void run(`/api/household/chores/${c.id}`, "DELETE")} className="rounded-lg px-1.5 text-orange-900/30 transition hover:bg-rose-50 hover:text-rose-500" aria-label={`Delete “${c.title}”`}>✕</button>
+        )}
       </div>
-      {c.createdBy === me && !done && (
-        <button onClick={() => void run(`/api/household/chores/${c.id}`, "DELETE")} className="rounded-lg px-1.5 text-orange-900/30 transition hover:bg-rose-50 hover:text-rose-500" aria-label={`Delete “${c.title}”`}>✕</button>
+      {editing && (
+        <div className="fade-up mt-2 space-y-2 border-t border-orange-100 pt-2">
+          <AssigneePicker members={h.members} value={picked} onChange={setPicked} />
+          <div className="flex gap-2">
+            <button className="btn bg-plum px-3 py-1 text-xs text-white" onClick={() => void saveAssignees()}>Save</button>
+            <button className="btn bg-orange-50 px-3 py-1 text-xs" onClick={() => setEditing(false)}>Cancel</button>
+          </div>
+        </div>
       )}
     </li>
   );
@@ -277,7 +365,7 @@ function AddChore({ members, run }: { members: Household["members"]; run: Run })
   const [difficulty, setDifficulty] = useState(2);
   const [recurrence, setRecurrence] = useState<Recurrence>("daily");
   const [weekday, setWeekday] = useState(new Date().getDay());
-  const [assignee, setAssignee] = useState("");
+  const [assignees, setAssignees] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   return (
     <form
@@ -286,7 +374,7 @@ function AddChore({ members, run }: { members: Household["members"]; run: Run })
         e.preventDefault();
         if (!title.trim()) return;
         setBusy(true);
-        const res = await run("/api/household/chores", "POST", { title, difficulty, recurrence, weekday, assignee });
+        const res = await run("/api/household/chores", "POST", { title, difficulty, recurrence, weekday, assignees });
         setBusy(false);
         if (res) setTitle("");
       }}
@@ -295,11 +383,8 @@ function AddChore({ members, run }: { members: Household["members"]; run: Run })
         <input className="input flex-1" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Add a household chore…" aria-label="Household chore title" />
         <button className="btn bg-accent px-4 text-white" disabled={busy || !title.trim()}>Add</button>
       </div>
+      <AssigneePicker members={members} value={assignees} onChange={setAssignees} />
       <div className="flex flex-wrap gap-2 text-xs">
-        <select className="input w-auto py-1 text-xs" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Assign to">
-          <option value="">Shared (anyone)</option>
-          {members.map((m) => <option key={m.userId} value={m.userId}>{m.isMe ? "Me" : m.name}</option>)}
-        </select>
         <select className="input w-auto py-1 text-xs" value={difficulty} onChange={(e) => setDifficulty(Number(e.target.value))} aria-label="Difficulty">
           {DIFFICULTIES.map((d) => <option key={d.level} value={d.level}>{d.label} · {d.points} coins</option>)}
         </select>

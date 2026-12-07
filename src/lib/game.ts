@@ -400,6 +400,8 @@ export type AppState = {
   decor: HabitatDecor[];
   achievements: { id: string; unlockedAt: string }[];
   stats: AchievementStats;
+  /** Signed-in users only. */
+  household?: HouseholdSummary | null;
 };
 
 export type HistoryData = {
@@ -420,8 +422,15 @@ export type HouseholdMember = { userId: string; name: string; isMe: boolean; cat
 
 export type HouseholdChore = {
   id: string; title: string; difficulty: number; points: number; recurrence: Recurrence; weekday: number | null;
-  assignee: string | null; done: boolean; doneBy: string | null; createdBy: string;
+  /** Empty = shared (anyone can do it once); otherwise everyone listed has to do it. */
+  assignees: string[]; doneUsers: string[];
+  /** Household chores sharing a stackId are done in order; lockedBy names the one to finish first. */
+  stackId: string | null; lockedBy: string | null;
+  done: boolean; doneBy: string | null; createdBy: string;
 };
+
+/** The signed-in user's household, for moving personal chores into it. */
+export type HouseholdSummary = { name: string; members: { userId: string; name: string; isMe: boolean }[] };
 
 export type HouseholdEvent = { id: string; kind: "complete" | "join" | "leave" | "bonus" | "playdate" | "create"; userId: string; name: string; detail: string; coins: number; at: string };
 

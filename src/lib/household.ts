@@ -11,9 +11,16 @@ type Sql = Awaited<ReturnType<typeof db>>;
 export const MAX_HOUSEHOLD_MEMBERS = 8;
 export const MAX_HOUSEHOLD_CHORES = 100;
 
+export const MAX_ASSIGNEES = MAX_HOUSEHOLD_MEMBERS;
+
 export type ChoreRow = {
   id: string; title: string; difficulty: number; points: number; recurrence: Recurrence; weekday: number | null;
-  assignee: string | null; created_by: string; completed_at: string | null; last_completed_on: string | null; completed_by: string | null;
+  /** Current members the chore is assigned to; empty means anyone can do it once. */
+  assignees: string[];
+  stack_id: string | null; stack_pos: number | null;
+  created_by: string; completed_at: string | null; last_completed_on: string | null; completed_by: string | null;
+  /** Assignees who have done it in the current day/week cycle. */
+  done_users: string[];
 };
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -28,8 +35,19 @@ function addDays(day: string, n: number) {
   return new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Whether a household chore counts as done for the current day/week cycle. */
+/** First day of the chore's current cycle; completions on or after it count. */
+export function cycleStart(c: Pick<ChoreRow, "recurrence" | "weekday">, today: string) {
+  if (c.recurrence === "daily") return today;
+  if (c.recurrence === "weekly") return c.weekday === null ? today : addDays(today, -((dow(today) - c.weekday + 7) % 7));
+  return "0001-01-01";
+}
+
+/**
+ * Whether a household chore counts as done for the current day/week cycle. A chore assigned to
+ * people is only done once every one of them has done it.
+ */
 export function choreDone(c: ChoreRow, today: string) {
+  if (c.assignees.length > 0) return c.assignees.every((a) => c.done_users.includes(a));
   if (c.recurrence === "daily") return c.last_completed_on === today;
   if (c.recurrence === "weekly") {
     if (!c.last_completed_on || c.weekday === null) return false;
@@ -50,10 +68,41 @@ export async function requireMembership(sql: Sql, userId: string) {
   return { householdId: String(m.household_id), name: m.display_name };
 }
 
-export async function choreRows(sql: Sql, householdId: string) {
-  return (await sql`
-    SELECT id, title, difficulty, points, recurrence, weekday, assignee, created_by, completed_at, last_completed_on::text AS last_completed_on, completed_by
-    FROM household_chores WHERE household_id = ${householdId} ORDER BY created_at ASC`) as ChoreRow[];
+export async function choreRows(sql: Sql, householdId: string, today: string) {
+  const [rows, done] = (await Promise.all([
+    sql`
+      SELECT c.id, c.title, c.difficulty, c.points, c.recurrence, c.weekday, c.stack_id, c.stack_pos, c.created_by, c.completed_at,
+        c.last_completed_on::text AS last_completed_on, c.completed_by,
+        ARRAY(SELECT a FROM unnest(c.assignees) a WHERE a IN (SELECT user_id FROM household_members WHERE household_id = c.household_id)) AS assignees
+      FROM household_chores c WHERE c.household_id = ${householdId}
+      ORDER BY c.created_at ASC, c.stack_pos ASC NULLS FIRST`,
+    sql`
+      SELECT d.chore_id, d.user_id, d.on_day::text AS on_day FROM household_chore_done d
+      JOIN household_chores c ON c.id = d.chore_id
+      WHERE c.household_id = ${householdId} AND (c.recurrence = 'once' OR d.on_day >= ${today}::date - 7)`,
+  ])) as [Omit<ChoreRow, "done_users">[], { chore_id: string; user_id: string; on_day: string }[]];
+  return rows.map((r): ChoreRow => {
+    const start = cycleStart(r, today);
+    const users = done.filter((d) => String(d.chore_id) === String(r.id) && d.on_day >= start).map((d) => d.user_id);
+    return { ...r, id: String(r.id), stack_id: r.stack_id ? String(r.stack_id) : null, assignees: r.assignees ?? [], done_users: [...new Set(users)] };
+  });
+}
+
+/** The first unfinished chore earlier in the same stack, which has to be done first. */
+export function stackBlocker(rows: ChoreRow[], c: ChoreRow, today: string) {
+  if (!c.stack_id) return null;
+  return rows.find((o) => o.stack_id === c.stack_id && Number(o.stack_pos) < Number(c.stack_pos) && !choreDone(o, today)) ?? null;
+}
+
+/** Validates a list of member ids to assign a chore to (empty = shared with everyone). */
+export async function parseAssignees(sql: Sql, householdId: string, body: Record<string, unknown>) {
+  const raw = Array.isArray(body.assignees) ? body.assignees : typeof body.assignee === "string" && body.assignee ? [body.assignee] : [];
+  if (raw.length > MAX_ASSIGNEES || raw.some((a) => typeof a !== "string" || a.length > 200)) throw new HttpError(400, "Invalid assignees.");
+  const ids = [...new Set(raw as string[])];
+  if (ids.length === 0) return [];
+  const found = (await sql`SELECT user_id FROM household_members WHERE household_id = ${householdId} AND user_id = ANY(${ids}::text[])`) as { user_id: string }[];
+  if (found.length !== ids.length) throw new HttpError(400, "Someone you picked isn't in your household.");
+  return ids;
 }
 
 export async function addEvent(sql: Sql, householdId: string, userId: string, kind: HouseholdEvent["kind"], today: string, detail = "", coins = 0, choreId: string | null = null) {
@@ -67,7 +116,7 @@ export async function addEvent(sql: Sql, householdId: string, userId: string, ki
  * them today gets a bonus (at most once per household per day).
  */
 export async function maybeAllDoneBonus(sql: Sql, householdId: string, today: string) {
-  const rows = await choreRows(sql, householdId);
+  const rows = await choreRows(sql, householdId, today);
   if (rows.length === 0 || !rows.every((c) => choreDone(c, today))) return [];
   const claimed = await sql`INSERT INTO household_bonuses (household_id, day) VALUES (${householdId}, ${today}) ON CONFLICT DO NOTHING RETURNING 1`;
   if (claimed.length === 0) return [];
@@ -95,7 +144,7 @@ export async function loadHousehold(userId: string): Promise<Household | null> {
         (SELECT count(*)::int FROM household_events e WHERE e.household_id = m.household_id AND e.user_id = m.user_id AND e.kind = 'complete' AND e.on_day = ${today}) AS chores_today
       FROM household_members m LEFT JOIN profiles p ON p.user_id = m.user_id
       WHERE m.household_id = ${h.id} ORDER BY m.joined_at ASC`,
-    choreRows(sql, h.id),
+    choreRows(sql, h.id, today),
     sql`
       SELECT e.id, e.kind, e.user_id, e.detail, e.coins, e.created_at, m.display_name
       FROM household_events e LEFT JOIN household_members m ON m.household_id = e.household_id AND m.user_id = e.user_id
@@ -125,11 +174,15 @@ export async function loadHousehold(userId: string): Promise<Household | null> {
         mood: catMood({ health: Number(m.health ?? 90), happiness: Number(m.happiness ?? 80), fullness: Number(m.fullness ?? 70) }),
       },
     })),
-    chores: chores.map((c): HouseholdChore => ({
-      id: String(c.id), title: c.title, difficulty: c.difficulty, points: c.points, recurrence: c.recurrence, weekday: c.weekday,
-      assignee: c.assignee && memberIds.has(c.assignee) ? c.assignee : null,
-      done: choreDone(c, today), doneBy: choreDone(c, today) ? c.completed_by : null, createdBy: c.created_by,
-    })),
+    chores: chores.map((c): HouseholdChore => {
+      const done = choreDone(c, today);
+      return {
+        id: String(c.id), title: c.title, difficulty: c.difficulty, points: c.points, recurrence: c.recurrence, weekday: c.weekday,
+        assignees: c.assignees.filter((a) => memberIds.has(a)), doneUsers: c.done_users,
+        stackId: c.stack_id, lockedBy: stackBlocker(chores, c, today)?.title ?? null,
+        done, doneBy: done && c.assignees.length === 0 ? c.completed_by : null, createdBy: c.created_by,
+      };
+    }),
     feed: feed.map((e) => ({
       id: String(e.id), kind: e.kind, userId: e.user_id, name: e.display_name ?? "A former housemate", detail: e.detail, coins: e.coins,
       at: new Date(e.created_at).toISOString(),

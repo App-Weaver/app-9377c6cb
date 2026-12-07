@@ -247,4 +247,25 @@ export const migrations = [
       )`,
     ],
   },
+  {
+    id: "013_household_multi_assign",
+    statements: [
+      `ALTER TABLE household_chores ADD COLUMN IF NOT EXISTS assignees text[] NOT NULL DEFAULT '{}'`,
+      `UPDATE household_chores SET assignees = ARRAY[assignee] WHERE assignee IS NOT NULL AND cardinality(assignees) = 0`,
+      `ALTER TABLE household_chores ADD COLUMN IF NOT EXISTS stack_id uuid`,
+      `ALTER TABLE household_chores ADD COLUMN IF NOT EXISTS stack_pos integer`,
+      // One row per person per cycle for chores assigned to people; done once every assignee has a row.
+      `CREATE TABLE IF NOT EXISTS household_chore_done (
+        chore_id uuid NOT NULL REFERENCES household_chores(id) ON DELETE CASCADE,
+        user_id text NOT NULL,
+        on_day date NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (chore_id, user_id, on_day)
+      )`,
+      `INSERT INTO household_chore_done (chore_id, user_id, on_day)
+        SELECT id, completed_by, last_completed_on FROM household_chores
+        WHERE assignee IS NOT NULL AND completed_by IS NOT NULL AND last_completed_on IS NOT NULL
+        ON CONFLICT DO NOTHING`,
+    ],
+  },
 ];

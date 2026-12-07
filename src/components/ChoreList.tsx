@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { DIFFICULTIES, PRIORITIES, WEEKDAYS, type AppState, type Chore, type ChoreCategory, type Recurrence, type ChoreSuggestion } from "@/lib/game";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { DIFFICULTIES, PRIORITIES, WEEKDAYS, type AppState, type Chore, type ChoreCategory, type Recurrence, type ChoreSuggestion, type HouseholdSummary } from "@/lib/game";
 import { api } from "./api";
+import AssigneePicker from "./AssigneePicker";
 import type { Actions } from "./PurrApp";
+
+/** The user's household (signed-in only) and their chores, for moving a chore or stack into it. */
+const HouseholdCtx = createContext<{ household: HouseholdSummary | null; chores: Chore[] }>({ household: null, chores: [] });
 
 type Props = { state: AppState; actions: Actions };
 
@@ -119,6 +123,7 @@ export default function ChoreList({ state, actions }: Props) {
   }
 
   return (
+    <HouseholdCtx.Provider value={{ household: state.household ?? null, chores: state.chores }}>
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 space-y-3 p-4 pb-2">
         <div className="card flex items-center gap-3 p-3">
@@ -167,6 +172,42 @@ export default function ChoreList({ state, actions }: Props) {
         )}
       </div>
     </div>
+    </HouseholdCtx.Provider>
+  );
+}
+
+/** Moves a chore (or its whole stack) into the household, assigned to anyone or to chosen housemates. */
+function MoveToHousehold({ chore, actions, onClose }: { chore: Chore; actions: Actions; onClose: () => void }) {
+  const { household, chores } = useContext(HouseholdCtx);
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  if (!household) return null;
+  const group = chore.stackId ? chores.filter((c) => !c.parentId && c.stackId === chore.stackId) : [chore];
+  const steps = chores.filter((c) => c.parentId && group.some((g) => g.id === c.parentId)).length;
+  async function move() {
+    setBusy(true);
+    const res = await actions.call("/api/household/chores/import", "POST", { choreId: chore.id, assignees });
+    setBusy(false);
+    if (!res || !household) return;
+    const n = Number(res.moved ?? 1);
+    actions.toast(`Moved ${n === 1 ? `“${chore.title}”` : `a stack of ${n} chores`} to ${household.name}. Find ${n === 1 ? "it" : "them"} in the Home tab.`, "success");
+    onClose();
+  }
+  return (
+    <div className="fade-up space-y-2 rounded-xl bg-violet-50 p-3 ring-1 ring-violet-200" onPointerDown={(e) => e.stopPropagation()}>
+      <p className="text-sm font-bold text-violet-900">
+        🏡 Move {group.length > 1 ? `this whole stack (${group.length} chores)` : "this chore"} to {household.name}
+      </p>
+      <p className="text-xs text-violet-900/70">
+        Who should do it? Pick several people and it only counts as done once each of them checks it off.
+        {steps > 0 && " Steps inside a chore aren't shared and will be removed."}
+      </p>
+      <AssigneePicker members={household.members} value={assignees} onChange={setAssignees} />
+      <div className="flex gap-2">
+        <button className="btn bg-violet-600 text-white hover:bg-violet-700" disabled={busy} onClick={() => void move()}>{busy ? "Moving…" : "Move"}</button>
+        <button className="btn-ghost" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
   );
 }
 
@@ -208,6 +249,8 @@ type RowProps = RowBase & {
 
 function StackCard({ unit, handle, rowProps }: { unit: Unit; handle?: HandleProps; rowProps: RowBase }) {
   const [open, setOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const { household } = useContext(HouseholdCtx);
   const doneCount = unit.chores.filter((c) => c.done).length;
   const currentIdx = Math.max(0, unit.chores.findIndex((c) => !c.done));
   const hidden = unit.chores.length - 1;
@@ -225,7 +268,24 @@ function StackCard({ unit, handle, rowProps }: { unit: Unit; handle?: HandleProp
         >
           {open ? "Collapse ▴" : `Show all ${unit.chores.length} ▾`}
         </button>
+        {household && (
+          <button
+            type="button"
+            onClick={() => setMoving((m) => !m)}
+            aria-expanded={moving}
+            aria-label="Move this stack to the household"
+            title="Move this stack to the household"
+            className={`rounded-full px-1.5 py-0.5 text-xs transition hover:bg-violet-100 active:scale-90 ${moving ? "bg-violet-100" : ""}`}
+          >
+            🏡
+          </button>
+        )}
       </div>
+      {moving && (
+        <div className="mb-2">
+          <MoveToHousehold chore={unit.chores[0]} actions={rowProps.actions} onClose={() => setMoving(false)} />
+        </div>
+      )}
       {open ? (
         <ul className="space-y-2">
           <SortableList
@@ -405,6 +465,8 @@ function ChoreDetails({ chore, subs, actions, onEdit, onToggle }: { chore: Chore
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [loadingAi, setLoadingAi] = useState(false);
   const aiBlocked = actions.ai.state === "disabled" || actions.ai.state === "quota" || actions.ai.state === "signin";
+  const { household } = useContext(HouseholdCtx);
+  const [moving, setMoving] = useState(false);
 
   async function addSub(e: React.FormEvent) {
     e.preventDefault();
@@ -489,8 +551,14 @@ function ChoreDetails({ chore, subs, actions, onEdit, onToggle }: { chore: Chore
           {loadingAi ? "Thinking…" : aiBlocked ? "AI help unavailable" : "✨ Break it down with AI"}
         </button>
         <button className="btn-ghost" onClick={() => onEdit(chore)}>Edit</button>
+        {household && (
+          <button className="btn-ghost" aria-expanded={moving} onClick={() => setMoving((m) => !m)}>
+            🏡 {chore.stackId ? "Move stack to household" : "Move to household"}
+          </button>
+        )}
         <button className="btn text-rose-600 hover:bg-rose-50" onClick={remove}>Delete</button>
       </div>
+      {moving && <MoveToHousehold chore={chore} actions={actions} onClose={() => setMoving(false)} />}
     </div>
   );
 }

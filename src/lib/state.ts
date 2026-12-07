@@ -196,6 +196,13 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     for (const r of inserted) achievements.push({ id: r.achievement_id, unlockedAt: new Date(r.unlocked_at).toISOString() });
     for (const reward of rewards) if (!owned.includes(reward)) owned.push(reward);
   }
+  const memberRows = (await sql`
+    SELECT h.name AS household, m.user_id, m.display_name FROM household_members me
+    JOIN households h ON h.id = me.household_id JOIN household_members m ON m.household_id = me.household_id
+    WHERE me.user_id = ${user.id} ORDER BY m.joined_at ASC`) as { household: string; user_id: string; display_name: string }[];
+  const household = memberRows.length
+    ? { name: memberRows[0].household, members: memberRows.map((m) => ({ userId: m.user_id, name: m.display_name, isMe: m.user_id === user.id })) }
+    : null;
   const toys: HabitatToy[] = toyRows.map((r) => ({ id: String(r.id), itemId: r.item_id, health: Number(r.health) }));
 
   return {
@@ -208,6 +215,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     decor: decorRows.map((r) => ({ id: String(r.id), itemId: r.item_id, x: Number(r.x), y: Number(r.y), scale: Number(r.scale ?? 1), placed: Boolean(r.placed) })),
     achievements: achievements.filter((a) => ACHIEVEMENTS.some((x) => x.id === a.id)),
     stats,
+    household,
   };
 }
 

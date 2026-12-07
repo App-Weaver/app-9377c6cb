@@ -173,13 +173,14 @@ export async function maybeSweepReminders() {
 export async function notifyLastHouseholdChore(householdId: string, completerId: string, today: string) {
   try {
     const sql = await db();
-    const open = (await choreRows(sql, householdId)).filter((c) => !choreDone(c, today));
+    const open = (await choreRows(sql, householdId, today)).filter((c) => !choreDone(c, today));
     if (open.length !== 1) return;
     const last = open[0];
     const members = (await sql`SELECT user_id, display_name FROM household_members WHERE household_id = ${householdId}`) as { user_id: string; display_name: string }[];
     const who = members.find((m) => m.user_id === completerId)?.display_name ?? "A housemate";
-    const assigned = last.assignee && members.some((m) => m.user_id === last.assignee) ? last.assignee : null;
-    const recipients = members.filter((m) => m.user_id !== completerId && (!assigned || m.user_id === assigned));
+    // Only people who still have to do it: everyone for a shared chore, or assignees who haven't yet.
+    const waiting = last.assignees.filter((a) => !last.done_users.includes(a));
+    const recipients = members.filter((m) => m.user_id !== completerId && (last.assignees.length === 0 || waiting.includes(m.user_id)));
     for (const m of recipients) {
       await sendReminder(sql, m.user_id, "household", {
         title: "One chore left for the bonus",
