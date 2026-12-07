@@ -4,6 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import { CONSUMABLES, DECORATIONS, FIXTURE_MAX_Y, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
 import CatBed from "./CatBed";
 import CatSprite, { type CatPose } from "./CatSprite";
+import DecorIcon from "./DecorIcon";
 import DecorLayer from "./DecorLayer";
 import Draggable from "./Draggable";
 import WeatherWindow from "./WeatherWindow";
@@ -692,7 +693,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
                   onClick={() => actions.call(`/api/decor/${d.id}`, "PATCH", { placed: true })}
                   className="flex items-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2 text-sm font-bold ring-1 ring-violet-200 hover:bg-violet-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <span className="text-xl">{item.emoji}</span> {item.name}
+                  <DecorIcon item={item} size="1.25rem" /> {item.name}
                 </button>
               );
             })}
