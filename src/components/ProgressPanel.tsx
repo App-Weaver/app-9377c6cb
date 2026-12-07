@@ -35,7 +35,7 @@ export default function ProgressPanel({ state, actions, guest }: { state: AppSta
   }, [completedCount]);
 
   return (
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    <div className="@container min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <RecapCard catName={state.profile.catName} actions={actions} guest={guest} />
       <Achievements state={state} />
       {history ? <Calendar history={history} /> : <div className="card h-64 animate-pulse bg-orange-50/60" aria-label="Loading history" />}
@@ -118,7 +118,7 @@ function Achievements({ state }: { state: AppState }) {
     <section className="card fade-up p-4" aria-labelledby="ach-title">
       <h2 id="ach-title" className="text-base font-black text-orange-950">🏆 Achievements</h2>
       <p className="mb-3 text-xs text-orange-900/60">Each badge unlocks a cosmetic you can&apos;t buy. Earned badges sit on the trophy shelf in your habitat.</p>
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-2 @xl:grid-cols-2">
         {ACHIEVEMENTS.map((a) => {
           const at = unlocked.get(a.id);
           const value = Math.min(a.goal, a.progress(state.stats));
@@ -286,7 +286,7 @@ function Insights({ history, state }: { history: HistoryData; state: AppState })
   return (
     <section className="card fade-up space-y-4 p-4" aria-labelledby="ins-title">
       <h2 id="ins-title" className="text-base font-black text-orange-950">📈 Insights</h2>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @lg:grid-cols-2">
         <RateList title="⭐ Most consistent" empty="Keep up a daily or weekly chore to see it here." items={consistent} tone="good" />
         <RateList title="💤 Often skipped" empty="Nothing is slipping. Nice work!" items={skipped} tone="warn" />
       </div>
