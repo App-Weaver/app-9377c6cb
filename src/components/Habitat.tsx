@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { CONSUMABLES, DECORATIONS, FIXTURE_MAX_Y, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
+import CatBed from "./CatBed";
 import CatSprite, { type CatPose } from "./CatSprite";
 import DecorLayer from "./DecorLayer";
 import Draggable from "./Draggable";
@@ -557,7 +558,11 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); react("purr", 2000, { emoji: "💕" }); void pet(); } }}
         >
           <div className="cat-flip relative" style={{ transform: facing === "right" ? "scaleX(-1)" : undefined }}>
-            <CatSprite coat={p.coat} accessory={p.accessory} pose={pose} mood={mood} size={150} />
+            {pose === "sleep" && <CatBed part="back" />}
+            <span className="relative z-[1] block">
+              <CatSprite coat={p.coat} accessory={p.accessory} pose={pose} mood={mood} size={150} />
+            </span>
+            {pose === "sleep" && <CatBed part="front" />}
             {prop && <span className="absolute bottom-0 left-[-6px] text-3xl" style={{ transform: facing === "right" ? "scaleX(-1)" : undefined }}>{prop}</span>}
           </div>
           {pose === "sleep" && <span className="zzz absolute -top-2 right-6 text-lg font-black text-violet-500">z</span>}
