@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { CONSUMABLES, TOY_HIT_DAMAGE, toyHitHappiness } from "@/lib/game";
+import { CONSUMABLES, TOY_MAX_HEALTH, toyHitDamage, toyHitHappiness } from "@/lib/game";
 import { HttpError, isUuid, withUser } from "@/lib/state";
 
 /** The cat bats a toy: it loses health and disappears once worn out. */
@@ -7,8 +7,12 @@ export const POST = withUser(async (user, _request, params) => {
   const id = params.id ?? "";
   if (!isUuid(id)) throw new HttpError(404, "Toy not found.");
   const sql = await db();
+  const [row] = (await sql`SELECT item_id FROM habitat_toys WHERE id = ${id} AND user_id = ${user.id}`) as { item_id: string }[];
+  if (!row) return { hit: false };
+  const toyItem = CONSUMABLES.find((c) => c.id === row.item_id);
+  const damage = toyItem ? toyHitDamage(toyItem) : TOY_MAX_HEALTH;
   const [toy] = (await sql`
-    UPDATE habitat_toys SET health = GREATEST(0, health - ${TOY_HIT_DAMAGE}), last_hit_at = now()
+    UPDATE habitat_toys SET health = GREATEST(0, health - ${damage}), last_hit_at = now()
     WHERE id = ${id} AND user_id = ${user.id} AND health > 0
       AND (last_hit_at IS NULL OR last_hit_at < now() - interval '1 second')
     RETURNING item_id, health`) as { item_id: string; health: number }[];

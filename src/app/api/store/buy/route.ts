@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, MAX_PLACED_DECOR, canBuyNow } from "@/lib/game";
+import { CONSUMABLES, DECORATIONS, MAX_PLACED_DECOR, canBuyNow, findCosmetic } from "@/lib/game";
 import { HttpError, str, withUser, readJson } from "@/lib/state";
 
 const SEASON_OVER = "Christmas items were only available until December 31.";
@@ -33,7 +33,7 @@ export const POST = withUser(async (user, request) => {
     if (!deco) throw new HttpError(404, "Item not found.");
     if (!canBuyNow(deco)) throw new HttpError(400, SEASON_OVER);
     const x = Math.round(15 + Math.random() * 70);
-    const y = Math.round(12 + Math.random() * 14);
+    const y = deco.flat ? Math.round(2 + Math.random() * 10) : Math.round(12 + Math.random() * 14);
     const rows = await sql`
       WITH paid AS (
         UPDATE profiles SET coins = coins - ${deco.price}
@@ -48,8 +48,7 @@ export const POST = withUser(async (user, request) => {
     if (rows.length === 0) throw new HttpError(400, "Not enough coins. Finish a chore to earn more!");
     return { purchased: itemId, placed: Boolean(rows[0].placed) };
   }
-  const cosmetic =
-    kind === "coat" ? COATS.find((c) => c.id === id) : kind === "accessory" ? ACCESSORIES.find((a) => a.id === id) : undefined;
+  const cosmetic = findCosmetic(itemId);
   if (!cosmetic) throw new HttpError(404, "Item not found.");
   if (cosmetic.price === 0) throw new HttpError(400, "That item is already free.");
   if (!canBuyNow(cosmetic)) throw new HttpError(400, SEASON_OVER);
@@ -57,12 +56,14 @@ export const POST = withUser(async (user, request) => {
   const [owned] = await sql`SELECT 1 FROM owned_cosmetics WHERE user_id = ${user.id} AND item_id = ${itemId}`;
   if (owned) throw new HttpError(400, "You already own this.");
 
-  const column = kind === "coat" ? "coat" : "accessory";
+  const column = cosmetic.kind;
   const rows = await sql`
     WITH paid AS (
       UPDATE profiles SET coins = coins - ${cosmetic.price},
         coat = CASE WHEN ${column} = 'coat' THEN ${id} ELSE coat END,
-        accessory = CASE WHEN ${column} = 'accessory' THEN ${id} ELSE accessory END
+        accessory = CASE WHEN ${column} = 'accessory' THEN ${id} ELSE accessory END,
+        wallpaper = CASE WHEN ${column} = 'wallpaper' THEN ${id} ELSE wallpaper END,
+        floor = CASE WHEN ${column} = 'floor' THEN ${id} ELSE floor END
       WHERE user_id = ${user.id} AND coins >= ${cosmetic.price}
         AND NOT EXISTS (SELECT 1 FROM owned_cosmetics WHERE user_id = ${user.id} AND item_id = ${itemId})
       RETURNING 1

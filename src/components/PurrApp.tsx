@@ -12,6 +12,7 @@ import ChatPanel from "./ChatPanel";
 import { dismissChristmasBanner, useChristmas } from "./christmas";
 import Habitat, { type HabitatEvent, type HabitatHandle } from "./Habitat";
 import Store from "./Store";
+import { sfx, toggleSound, unlockAudio, useSoundOn } from "./sound";
 
 export type Tab = "todo" | "habitat" | "chat" | "store";
 export type AiStatus = { state: "ok" | "disabled" | "quota" | "signin" | "rate_limited" | "unavailable"; message?: string };
@@ -61,6 +62,12 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+  const soundOn = useSoundOn();
+  const lastCoins = useRef(state.profile.coins);
+  useEffect(() => {
+    if (state.profile.coins > lastCoins.current) sfx.coin();
+    lastCoins.current = state.profile.coins;
+  }, [state.profile.coins]);
 
   const toast = useCallback((msg: string, tone: Toast["tone"] = "info") => {
     const id = ++toastId.current;
@@ -185,7 +192,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   const mood = catMood(state.profile);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden" onPointerDownCapture={unlockAudio} onKeyDownCapture={unlockAudio}>
       {christmas.showBanner && (
         <div className="flex shrink-0 items-center gap-2 bg-gradient-to-r from-red-600 to-emerald-700 px-4 py-2 text-sm font-semibold text-white">
           <span aria-hidden>🎄</span>
@@ -210,6 +217,9 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
         <div className="flex items-center gap-2 text-sm font-bold">
           <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800" title="Coins">🪙 {state.profile.coins}</span>
           <span className="hidden rounded-full bg-rose-100 px-3 py-1 text-rose-700 sm:inline" title="Daily streak">🔥 {state.profile.streak} day{state.profile.streak === 1 ? "" : "s"}</span>
+          <button onClick={toggleSound} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={soundOn ? "Mute sounds" : "Turn sounds on"} aria-label={soundOn ? "Mute sounds" : "Turn sounds on"} aria-pressed={soundOn}>
+            {soundOn ? "🔊" : "🔇"}
+          </button>
           <button onClick={toggleNotifications} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={notifyOn ? "Turn off reminders" : "Turn on gentle reminders"} aria-label={notifyOn ? "Turn off reminders" : "Turn on reminders"}>
             {notifyOn ? "🔔" : "🔕"}
           </button>

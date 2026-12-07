@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import {
-  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, DECOR_SCALE_MAX, DECOR_SCALE_MIN, clampDecorScale, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
+  ALL_COSMETIC_IDS, CONSUMABLES, DECORATIONS, DECOR_SCALE_MAX, DECOR_SCALE_MIN, clampDecorScale, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
   SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, normalizeChoreSort, normalizeLayout, pointsForDifficulty,
 } from "@/lib/game";
 import { HttpError, withUser, readJson } from "@/lib/state";
@@ -83,7 +83,7 @@ function parseGuest(raw: unknown) {
   const inventory = CONSUMABLES.map((c) => ({ itemId: c.id, quantity: Math.round(num(inv[c.id], 0, 999, 0)) })).filter((i) => i.quantity > 0);
 
   const ownedIn = new Set(Array.isArray(data.owned) ? data.owned.filter((x): x is string => typeof x === "string") : []);
-  const owned = [...COATS.map((c) => `coat:${c.id}`), ...ACCESSORIES.map((a) => `accessory:${a.id}`)].filter(
+  const owned = ALL_COSMETIC_IDS.filter(
     (id) => ownedIn.has(id) && !FREE_COSMETICS.includes(id),
   );
   const wearable = (kind: string, id: unknown, fallback: string) =>
@@ -112,6 +112,8 @@ function parseGuest(raw: unknown) {
     fullness: clamp(num(p.fullness, 0, 100, 70)),
     coat: wearable("coat", p.coat, "ginger"),
     accessory: wearable("accessory", p.accessory, "none"),
+    wallpaper: wearable("wallpaper", p.wallpaper, "peach"),
+    floor: wearable("floor", p.floor, "oak"),
     bowl,
     layout: normalizeLayout(p.layout),
     choreSort: normalizeChoreSort(p.choreSort),
@@ -157,7 +159,7 @@ export const POST = withUser(async (user, request) => {
   await sql.transaction([
     sql`
       UPDATE profiles SET cat_name = ${p.catName}, coins = ${p.coins}, health = ${p.health}, happiness = ${p.happiness},
-        fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb, chore_sort = ${JSON.stringify(p.choreSort)}::jsonb,
+        fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, wallpaper = ${p.wallpaper}, floor = ${p.floor}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb, chore_sort = ${JSON.stringify(p.choreSort)}::jsonb,
         last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt},
         last_login_bonus_on = GREATEST(last_login_bonus_on, ${p.lastBonusOn}::date)
       WHERE user_id = ${user.id}`,

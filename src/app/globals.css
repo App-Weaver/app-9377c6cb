@@ -318,3 +318,35 @@ body {
   50% { transform: translateY(-40px) scaleY(1.06); }
   85% { transform: translateY(0) scaleY(0.92); }
 }
+
+/* fireplace flames */
+.flame { transform-box: fill-box; transform-origin: 50% 100%; animation: flicker 0.9s ease-in-out infinite alternate; }
+@keyframes flicker {
+  0% { transform: scale(1, 1) skewX(0); }
+  35% { transform: scale(0.94, 1.08) skewX(-3deg); }
+  70% { transform: scale(1.05, 0.95) skewX(2deg); }
+  100% { transform: scale(0.97, 1.05) skewX(3deg); }
+}
+
+/* bunny kicks: lying on its side, hugging the toy */
+.kick-leg { transform-box: fill-box; transform-origin: 50% 8%; animation: bunnyKick 0.2s ease-in-out infinite alternate; }
+.kick-leg-b { animation-delay: -0.1s; }
+.pose-kick .cat-body-bob { transform-box: fill-box; transform-origin: 50% 100%; animation: kickRock 0.4s ease-in-out infinite; }
+.pose-kick .cat-tail { animation-duration: 0.5s; }
+.toy-hugged { animation: toyHugged 0.2s ease-in-out infinite alternate; }
+@keyframes bunnyKick {
+  0% { transform: rotate(48deg); }
+  100% { transform: rotate(104deg); }
+}
+@keyframes kickRock {
+  0%, 100% { transform: rotate(0); }
+  50% { transform: rotate(-3deg); }
+}
+@keyframes toyHugged {
+  0% { transform: translate(-50%, 0) rotate(-14deg); }
+  100% { transform: translate(-44%, -3px) rotate(10deg); }
+}
+
+/* wand toys: no easing while the user holds the wand; the lure drops when let go */
+.toy-wand { touch-action: none; transition: left 650ms cubic-bezier(0.2, 0.7, 0.3, 1), bottom 450ms cubic-bezier(0.5, 0, 0.8, 0.6); }
+.toy-wand.toy-held { transition: none; cursor: grabbing; }

@@ -1,8 +1,8 @@
 // Guest mode: the whole game runs in the browser and is saved in localStorage.
 // It mirrors the server Route Handlers so the UI can stay the same.
 import {
-  ACCESSORIES, COATS, CONSUMABLES, DAILY_LOGIN_BONUS, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale, canBuyNow,
-  FIXTURES, SUBTASK_POINTS, TOY_HIT_DAMAGE, TOY_MAX_HEALTH, clamp, clampFixture, decayMeters, normalizeLayout,
+  CONSUMABLES, DAILY_LOGIN_BONUS, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale, canBuyNow,
+  FIXTURES, SUBTASK_POINTS, TOY_MAX_HEALTH, findCosmetic, toyHitDamage, clamp, clampFixture, decayMeters, normalizeLayout,
   pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence,
 } from "./game";
@@ -40,6 +40,8 @@ export type GuestData = {
     fullness: number;
     coat: string;
     accessory: string;
+    wallpaper?: string;
+    floor?: string;
     bowl: string | null;
     layout?: Partial<Record<FixtureId, Pos>>;
     choreSort?: Partial<Record<ChoreCategory, "priority" | "custom">>;
@@ -191,6 +193,8 @@ export function toAppState(data: GuestData): AppState {
       fullness: Math.round(p.fullness),
       coat: p.coat,
       accessory: p.accessory,
+      wallpaper: p.wallpaper ?? "peach",
+      floor: p.floor ?? "oak",
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       streak: streak(data, on),
       completedToday: data.completions.filter((c) => c.on === on).length,
@@ -484,18 +488,18 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
         if (!canBuyNow(deco)) throw new GuestError(400, SEASON_OVER);
         pay(deco.price);
         const placed = data.decor.filter((d) => d.placed).length < MAX_PLACED_DECOR;
-        data.decor.push({ id: crypto.randomUUID(), itemId: id, x: Math.round(15 + Math.random() * 70), y: Math.round(12 + Math.random() * 14), scale: 1, placed, createdAt: Date.now() });
+        const y = deco.flat ? Math.round(2 + Math.random() * 10) : Math.round(12 + Math.random() * 14);
+        data.decor.push({ id: crypto.randomUUID(), itemId: id, x: Math.round(15 + Math.random() * 70), y, scale: 1, placed, createdAt: Date.now() });
         return { purchased: itemId, placed };
       }
-      const cosmetic = kind === "coat" ? COATS.find((c) => c.id === id) : kind === "accessory" ? ACCESSORIES.find((a) => a.id === id) : undefined;
+      const cosmetic = findCosmetic(itemId);
       if (!cosmetic) throw new GuestError(404, "Item not found.");
       if (cosmetic.price === 0) throw new GuestError(400, "That item is already free.");
       if (!canBuyNow(cosmetic)) throw new GuestError(400, SEASON_OVER);
       if (data.owned.includes(itemId)) throw new GuestError(400, "You already own this.");
       pay(cosmetic.price);
       data.owned.push(itemId);
-      if (kind === "coat") p.coat = id;
-      else p.accessory = id;
+      p[cosmetic.kind] = id;
       return { purchased: itemId };
     },
   },
@@ -504,12 +508,10 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
     pattern: /^\/api\/cosmetics\/equip$/,
     run: (data, body) => {
       const itemId = str(body.itemId, 64, "Item");
-      const [kind, id] = itemId.split(":");
-      const exists = kind === "coat" ? COATS.some((c) => c.id === id) : kind === "accessory" ? ACCESSORIES.some((a) => a.id === id) : false;
-      if (!exists) throw new GuestError(404, "Item not found.");
+      const cosmetic = findCosmetic(itemId);
+      if (!cosmetic) throw new GuestError(404, "Item not found.");
       if (!FREE_COSMETICS.includes(itemId) && !data.owned.includes(itemId)) throw new GuestError(403, "Buy this item in the store first.");
-      if (kind === "coat") data.profile.coat = id;
-      else data.profile.accessory = id;
+      data.profile[cosmetic.kind] = cosmetic.id;
       return null;
     },
   },
@@ -576,9 +578,9 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       const toy = data.toys.find((t) => t.id === id && t.health > 0);
       const now = Date.now();
       if (!toy || (toy.lastHitAt !== null && now - toy.lastHitAt < 1000)) return { hit: false };
-      toy.health = Math.max(0, toy.health - TOY_HIT_DAMAGE);
-      toy.lastHitAt = now;
       const item = CONSUMABLES.find((c) => c.id === toy.itemId);
+      toy.health = Math.max(0, toy.health - (item ? toyHitDamage(item) : TOY_MAX_HEALTH));
+      toy.lastHitAt = now;
       if (item) data.profile.happiness = Math.min(100, data.profile.happiness + toyHitHappiness(item));
       if (toy.health <= 0) data.toys = data.toys.filter((t) => t.id !== id);
       return { hit: true, health: toy.health, destroyed: toy.health <= 0 };

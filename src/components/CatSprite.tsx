@@ -1,6 +1,6 @@
 import { ACCESSORIES, COATS } from "@/lib/game";
 
-export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom" | "angry" | "run" | "jump";
+export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom" | "angry" | "run" | "jump" | "kick";
 
 type Props = {
   coat: string;
@@ -15,7 +15,7 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
   const acc = ACCESSORIES.find((a) => a.id === accessory)?.id ?? "none";
   const eyesClosed = pose === "sleep" || pose === "purr" || pose === "eat";
   const sad = mood === "sad" || mood === "sick" || mood === "hungry";
-  const lying = pose === "sleep";
+  const lying = pose === "sleep" || pose === "kick";
   const angry = pose === "angry";
   const sitting = pose === "sit" || pose === "groom" || pose === "eat" || pose === "purr";
 
@@ -76,6 +76,13 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
           )}
           {angry && (
             <path d="M92 90 l 6 -9 l 6 9 l 6 -9 l 6 9 l 6 -9 l 6 9 l 6 -9 l 6 9" stroke={c.dark} strokeWidth="3" fill="none" strokeLinejoin="round" />
+          )}
+          {/* bunny kicks: back legs pedal at the hugged toy */}
+          {pose === "kick" && (
+            <>
+              <rect className="kick-leg kick-leg-b" x="148" y="116" width="13" height="36" rx="6" fill={c.body} />
+              <rect className="kick-leg" x="134" y="118" width="13" height="36" rx="6" fill={c.dark} />
+            </>
           )}
           {/* front legs */}
           {!lying && (

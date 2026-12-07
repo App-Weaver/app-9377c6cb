@@ -118,4 +118,11 @@ export const migrations = [
     id: "008_daily_login_bonus",
     statements: [`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS last_login_bonus_on date`],
   },
+  {
+    id: "009_wallpaper_floor",
+    statements: [
+      `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS wallpaper text NOT NULL DEFAULT 'peach'`,
+      `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS floor text NOT NULL DEFAULT 'oak'`,
+    ],
+  },
 ];

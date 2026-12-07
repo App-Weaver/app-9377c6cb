@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { CONSUMABLES, DECORATIONS, FIXTURE_MAX_Y, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
+import { CONSUMABLES, DECORATIONS, FIXTURE_MAX_Y, FLOORS, WALLPAPERS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
 import CatBed from "./CatBed";
 import CatSprite, { type CatPose } from "./CatSprite";
 import DecorIcon from "./DecorIcon";
 import DecorLayer from "./DecorLayer";
 import Draggable from "./Draggable";
 import WeatherWindow from "./WeatherWindow";
+import { sfx, startPurr as startPurrSound, stopPurr } from "./sound";
 import type { Actions } from "./PurrApp";
 
 export type HabitatEvent = { type: "celebrate" | "purr" | "eat" | "play"; emoji?: string };
@@ -38,6 +39,12 @@ const minutes = (lo: number, hi: number) => (lo + Math.random() * (hi - lo)) * 6
 const awakeSpan = (sleepy: boolean) => (sleepy ? minutes(1.5, 3) : minutes(3, 7));
 const sleepSpan = (sleepy: boolean) => (sleepy ? minutes(4, 8) : minutes(2.5, 5));
 
+function toySound(itemId: string | undefined) {
+  const sound = CONSUMABLES.find((c) => c.id === itemId)?.sound;
+  if (sound === "crinkle") sfx.crinkle();
+  else if (sound === "jingle") sfx.jingle();
+}
+
 function clampX(x: number, min = 8, max = 92) {
   return Math.max(min, Math.min(max, x));
 }
@@ -63,6 +70,10 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const [toyPos, setToyPos] = useState<Record<string, number>>({});
   const [toySpin, setToySpin] = useState<Record<string, { n: number; dir: 1 | -1 }>>({});
   const [poofs, setPoofs] = useState<Poof[]>([]);
+  /** Kicker toy the cat is hugging and bunny-kicking. */
+  const [hug, setHug] = useState<{ toyId: string; emoji: string } | null>(null);
+  /** Wand toy the user is holding up in the air. */
+  const [wand, setWand] = useState<{ toyId: string; x: number; y: number } | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(p.catName);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,6 +152,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const hitToy = useCallback(
     async (toyId: string) => {
       const toy = toysRef.current.find((t) => t.id === toyId);
+      toySound(toy?.itemId);
       const res = await actions.call(`/api/toys/${toyId}/hit`, "POST");
       if (res?.destroyed && toy) {
         const emoji = CONSUMABLES.find((c) => c.id === toy.itemId)?.emoji ?? "🧸";
@@ -172,6 +184,27 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     [toyX, hitToy, schedule],
   );
 
+  // Kicker toys: the cat flops on its side, hugs the toy and bunny-kicks it, then lets it roll away.
+  const bunnyKick = useCallback(
+    (toyId: string, emoji: string, dir: 1 | -1) => {
+      setDuration(0);
+      setHug({ toyId, emoji });
+      setPose("kick");
+      busyUntil.current = Date.now() + 2800;
+      void hitToy(toyId);
+      schedule(() => {
+        setHug(null);
+        const to = Math.max(TOY_MIN_X, Math.min(TOY_MAX_X, xRef.current + dir * (9 + Math.random() * 8)));
+        setToyPos((pos) => ({ ...pos, [toyId]: to }));
+        toyPosRef.current = { ...toyPosRef.current, [toyId]: to };
+        setToySpin((sp) => ({ ...sp, [toyId]: { n: (sp[toyId]?.n ?? 0) + 1, dir } }));
+        setPose("sit");
+        schedule(wanderRef.current, 1200);
+      }, 2600);
+    },
+    [hitToy, schedule],
+  );
+
   const wanderRef = useRef<() => void>(() => {});
 
   // Walk up to a toy (stopping with a paw touching it) and bat it.
@@ -181,12 +214,15 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
       const dir: 1 | -1 = tx >= xRef.current ? 1 : -1;
       const contact = tx - dir * pxToPct(48);
       walkTo(contact, () => {
-        if (!toysRef.current.some((t) => t.id === toyId)) return wanderRef.current();
+        const toy = toysRef.current.find((t) => t.id === toyId);
+        if (!toy) return wanderRef.current();
         setFacing(dir === 1 ? "right" : "left");
+        const item = CONSUMABLES.find((c) => c.id === toy.itemId);
+        if (item?.toyStyle === "kicker") return bunnyKick(toyId, item.emoji, dir);
         kickToy(toyId, dir, () => { setPose("idle"); schedule(wanderRef.current, 700 + Math.random() * 900); });
       });
     },
-    [toyX, pxToPct, walkTo, kickToy, schedule],
+    [toyX, pxToPct, walkTo, kickToy, bunnyKick, schedule],
   );
 
   const goEat = useCallback(() => {
@@ -198,6 +234,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
       setFacing(fromRight ? "left" : "right");
       setDuration(0);
       setPose("eat");
+      sfx.crunch(2.6);
       busyUntil.current = Date.now() + 2800;
       schedule(async () => {
         const res = await actions.call("/api/cat/eat", "POST");
@@ -219,6 +256,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
       return;
     }
     setProp(null);
+    setHug(null);
     const now = Date.now();
     const sleepy = moodRef.current === "sick" || moodRef.current === "sad";
 
@@ -319,6 +357,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
       setDuration(0);
       setX(here);
       setPose(nextPose);
+      setHug(null);
       setProp(opts?.prop ?? null);
       if (opts?.emoji) float(opts.emoji);
       busyUntil.current = Date.now() + ms;
@@ -326,6 +365,28 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     },
     [currentX, float, schedule, wander],
   );
+
+  // Sounds: purring while purring, the bell collar jingling while moving, and the odd meow.
+  useEffect(() => {
+    if (pose !== "purr") return;
+    startPurrSound();
+    return stopPurr;
+  }, [pose]);
+  const wearsBell = p.accessory === "bell";
+  useEffect(() => {
+    if (!wearsBell || (pose !== "walk" && pose !== "run" && pose !== "jump")) return;
+    sfx.jingle(0.4);
+    const every = pose === "run" ? 260 : pose === "jump" ? HOP_MS : 430;
+    const id = setInterval(() => sfx.jingle(0.4), every);
+    return () => clearInterval(id);
+  }, [wearsBell, pose]);
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.hidden || phase.current.kind === "asleep" || poseRef.current === "sleep" || poseRef.current === "eat") return;
+      if (Math.random() < 0.22) sfx.meow();
+    }, 15_000);
+    return () => clearInterval(id);
+  }, []);
 
   // External events (chore completed, chat reply, etc.)
   useImperativeHandle(
@@ -356,6 +417,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     setX(here);
     xRef.current = here;
     setProp(null);
+    setHug(null);
     setPose("sit");
     busyUntil.current = Date.now() + 60_000;
   }
@@ -500,8 +562,91 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     setToyPos((pos) => ({ ...pos, [toyId]: to }));
     toyPosRef.current = { ...toyPosRef.current, [toyId]: to };
     setToySpin((sp) => ({ ...sp, [toyId]: { n: (sp[toyId]?.n ?? 0) + 1, dir: to > from ? 1 : -1 } }));
+    toySound(state.toys.find((t) => t.id === toyId)?.itemId);
     busyUntil.current = 0;
     schedule(() => chaseToy(toyId), 650);
+  }
+
+  // Wand toys: hold and drag the lure around the room; the cat runs after it and pounces or leaps.
+  const wandDrag = useRef<{
+    id: number; toyId: string; x0: number; y0: number; moved: boolean; lure: Pos; tick: ReturnType<typeof setInterval> | null; lastHit: number;
+  } | null>(null);
+  const suppressToyClick = useRef(false);
+
+  function chaseLure() {
+    const d = wandDrag.current;
+    if (!d?.moved) return;
+    busyUntil.current = Date.now() + 60_000;
+    if (timer.current) clearTimeout(timer.current);
+    eatingRef.current = false;
+    const here = currentX();
+    const reach = pxToPct(46);
+    const dist = d.lure.x - here;
+    const dir: 1 | -1 = dist >= 0 ? 1 : -1;
+    setFacing(dir === 1 ? "right" : "left");
+    if (Math.abs(dist) > reach * 1.25) {
+      const to = clampX(d.lure.x - dir * reach);
+      setPose("run");
+      setDuration(Math.max(120, Math.abs(to - here) * 20));
+      setX(to);
+      xRef.current = to;
+      return;
+    }
+    setDuration(0);
+    setX(here);
+    xRef.current = here;
+    setPose(d.lure.y < 28 ? "play" : "jump");
+    if (d.lure.y < 55 && Date.now() - d.lastHit > 2500) {
+      d.lastHit = Date.now();
+      void hitToy(d.toyId);
+    }
+  }
+
+  function lureAt(e: React.PointerEvent): Pos {
+    const r = sceneRef.current?.getBoundingClientRect();
+    if (!r) return { x: 50, y: 9 };
+    return {
+      x: Math.max(TOY_MIN_X, Math.min(TOY_MAX_X, ((e.clientX - r.left) / r.width) * 100)),
+      y: Math.max(9, Math.min(80, ((r.bottom - e.clientY) / r.height) * 100 - 6)),
+    };
+  }
+
+  function onWandDown(e: React.PointerEvent, toyId: string) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    wandDrag.current = { id: e.pointerId, toyId, x0: e.clientX, y0: e.clientY, moved: false, lure: { x: toyX(toyId), y: 9 }, tick: null, lastHit: 0 };
+  }
+
+  function onWandMove(e: React.PointerEvent) {
+    const d = wandDrag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < (e.pointerType === "mouse" ? 4 : 10)) return;
+      d.moved = true;
+      wakeUp();
+      setProp(null);
+      setHug(null);
+      d.tick = setInterval(chaseLure, 250);
+    }
+    d.lure = lureAt(e);
+    setWand({ toyId: d.toyId, ...d.lure });
+    if (d.lastHit === 0) chaseLure();
+  }
+
+  function onWandUp(e: React.PointerEvent) {
+    const d = wandDrag.current;
+    if (!d || d.id !== e.pointerId) return;
+    wandDrag.current = null;
+    if (d.tick) clearInterval(d.tick);
+    if (!d.moved) return;
+    suppressToyClick.current = true;
+    setTimeout(() => { suppressToyClick.current = false; }, 60);
+    // Let go: the lure drops to the floor and the cat goes after it once more.
+    setToyPos((pos) => ({ ...pos, [d.toyId]: d.lure.x }));
+    toyPosRef.current = { ...toyPosRef.current, [d.toyId]: d.lure.x };
+    setWand(null);
+    busyUntil.current = 0;
+    schedule(() => chaseToy(d.toyId), 500);
   }
 
   async function saveName(e: React.FormEvent) {
@@ -536,10 +681,11 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
       <div
         ref={sceneRef}
-        className="relative min-h-[260px] flex-1 select-none overflow-hidden rounded-3xl bg-gradient-to-b from-[#ffe9d1] to-[#ffd9b3] shadow-inner ring-1 ring-orange-200 lg:min-h-[360px]"
+        className="relative min-h-[260px] flex-1 select-none overflow-hidden rounded-3xl shadow-inner ring-1 ring-orange-200 lg:min-h-[360px]"
+        style={{ background: (WALLPAPERS.find((w) => w.id === p.wallpaper) ?? WALLPAPERS[0]).background }}
       >
         {/* floor */}
-        <div className="absolute inset-x-0 bottom-0 h-[32%] bg-gradient-to-b from-[#d9a273] to-[#c48a5c]" />
+        <div className="absolute inset-x-0 bottom-0 h-[32%] shadow-[0_-1px_0_rgba(0,0,0,0.08)]" style={{ background: (FLOORS.find((f) => f.id === p.floor) ?? FLOORS[0]).background }} />
 
         {/* built-in furniture: drag to rearrange */}
         <Draggable {...fixture("window")} label="Window" className="z-[1] h-[34%] w-[26%] max-w-48">
@@ -584,15 +730,26 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           const item = CONSUMABLES.find((c) => c.id === t.itemId);
           const spin = toySpin[t.id];
           const pct = Math.max(0, Math.min(100, (t.health / TOY_MAX_HEALTH) * 100));
+          const isWand = item?.toyStyle === "wand";
+          const held = wand?.toyId === t.id ? wand : null;
           return (
             <button
               key={t.id}
               type="button"
-              onClick={() => onToyTap(t.id)}
-              className="toy absolute bottom-[9%] z-[6] -translate-x-1/2"
-              style={{ left: `${toyPos[t.id] ?? defaultToyX(t.id)}%` }}
-              aria-label={`${item?.name ?? "Toy"}, ${t.health}% left. Tap to toss it.`}
+              onClick={() => { if (!suppressToyClick.current) onToyTap(t.id); }}
+              onPointerDown={isWand ? (e) => onWandDown(e, t.id) : undefined}
+              onPointerMove={isWand ? onWandMove : undefined}
+              onPointerUp={isWand ? onWandUp : undefined}
+              onPointerCancel={isWand ? onWandUp : undefined}
+              className={`${isWand ? `toy-wand ${held ? "toy-held" : ""}` : "toy"} absolute bottom-[9%] z-[6] -translate-x-1/2 ${hug?.toyId === t.id ? "pointer-events-none opacity-0" : ""}`}
+              style={{ left: `${held ? held.x : toyPos[t.id] ?? defaultToyX(t.id)}%`, bottom: held ? `${held.y}%` : undefined }}
+              aria-label={`${item?.name ?? "Toy"}, ${t.health}% left. ${isWand ? "Drag it around for your cat to chase, or tap to toss it." : "Tap to toss it."}`}
             >
+              {isWand && (held ? (
+                <span aria-hidden className="pointer-events-none absolute bottom-[60%] left-1/2 h-[900px] w-px -translate-x-1/2 bg-stone-700/60" />
+              ) : (
+                <span aria-hidden className="pointer-events-none absolute bottom-2 left-[60%] h-1 w-10 origin-left -rotate-[20deg] rounded-full bg-amber-800" />
+              ))}
               <span className="mx-auto mb-1 block h-1.5 w-10 overflow-hidden rounded-full bg-black/15" role="meter" aria-label="Toy health" aria-valuemin={0} aria-valuemax={TOY_MAX_HEALTH} aria-valuenow={t.health}>
                 <span className={`block h-full rounded-full transition-all duration-500 ${pct > 50 ? "bg-emerald-500" : pct > 25 ? "bg-amber-400" : "bg-rose-500"}`} style={{ width: `${pct}%` }} />
               </span>
@@ -631,6 +788,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
               <CatSprite coat={p.coat} accessory={p.accessory} pose={pose} mood={mood} size={150} />
             </span>
             {pose === "sleep" && <CatBed part="front" />}
+            {hug && pose === "kick" && <span aria-hidden className="toy-hugged absolute z-[2] text-3xl leading-none" style={{ left: "58%", bottom: 4 }}>{hug.emoji}</span>}
             {prop && <span className="absolute bottom-0 left-[-6px] text-3xl" style={{ transform: facing === "right" ? "scaleX(-1)" : undefined }}>{prop}</span>}
           </div>
           {pose === "sleep" && <span className="zzz absolute -top-2 right-6 text-lg font-black text-violet-500">z</span>}
@@ -643,7 +801,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {f.emoji}
           </span>
         ))}
-        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it · drag furniture to rearrange</p>
+        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it · drag a wand toy · drag furniture to rearrange</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2">

@@ -13,6 +13,8 @@ type ProfileRow = {
   timezone: string;
   coat: string;
   accessory: string;
+  wallpaper: string;
+  floor: string;
   last_decay_at: string;
   last_chore_at: string | null;
   last_pet_at: string | null;
@@ -135,6 +137,8 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     fullness: Math.round(p.fullness),
     coat: p.coat,
     accessory: p.accessory,
+    wallpaper: p.wallpaper ?? "peach",
+    floor: p.floor ?? "oak",
     timezone: p.timezone,
     streak: statRows[0]?.streak ?? 0,
     completedToday: statRows[0]?.completed_today ?? 0,

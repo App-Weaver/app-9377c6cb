@@ -64,6 +64,9 @@ export type Consumable = {
   description: string;
   effect: ConsumableEffect;
   season?: Season;
+  /** Kickers get hugged and bunny-kicked; wands are dragged around by the user for the cat to chase. */
+  toyStyle?: "kicker" | "wand";
+  sound?: "crinkle" | "jingle";
 };
 
 export const CONSUMABLES: Consumable[] = [
@@ -71,12 +74,15 @@ export const CONSUMABLES: Consumable[] = [
   { id: "tuna", kind: "food", name: "Tuna Can", emoji: "🐟", price: 25, description: "Fishy and delicious.", effect: { fullness: 40, happiness: 5 } },
   { id: "salmon", kind: "food", name: "Salmon Feast", emoji: "🍣", price: 50, description: "A gourmet meal fit for royalty.", effect: { fullness: 70, happiness: 10, health: 5 } },
   { id: "yarn", kind: "toy", name: "Yarn Ball", emoji: "🧶", price: 15, description: "Classic batting fun.", effect: { happiness: 12 } },
-  { id: "feather", kind: "toy", name: "Feather Wand", emoji: "🪶", price: 30, description: "Pounce! Pounce! Pounce!", effect: { happiness: 25 } },
+  { id: "crinkle", kind: "toy", name: "Crinkle Ball", emoji: "🎊", price: 20, description: "Crinkles loudly with every swat.", effect: { happiness: 16 }, sound: "crinkle" },
+  { id: "feather", kind: "toy", name: "Feather Wand", emoji: "🪶", price: 30, description: "Drag it around and watch the pounces!", effect: { happiness: 25 }, toyStyle: "wand" },
   { id: "mouse", kind: "toy", name: "Catnip Mouse", emoji: "🐭", price: 45, description: "Pure zoomies in toy form.", effect: { happiness: 40 } },
-  { id: "jinglebell", kind: "toy", name: "Jingle Ball", emoji: "🔔", price: 25, description: "Jingles with every bat.", effect: { happiness: 20 }, season: "christmas" },
+  { id: "kicker", kind: "toy", name: "Banana Kicker", emoji: "🍌", price: 55, description: "A big catnip banana to hug and bunny-kick.", effect: { happiness: 48 }, toyStyle: "kicker" },
+  { id: "butterfly", kind: "toy", name: "Butterfly Wand", emoji: "🦋", price: 75, description: "Flutters on a long string. Drag it high and low!", effect: { happiness: 60 }, toyStyle: "wand" },
+  { id: "jinglebell", kind: "toy", name: "Jingle Ball", emoji: "🔔", price: 25, description: "Jingles with every bat.", effect: { happiness: 20 }, season: "christmas", sound: "jingle" },
   { id: "gingerbread", kind: "toy", name: "Gingerbread Chew", emoji: "🍪", price: 35, description: "A crunchy, festive chew toy.", effect: { happiness: 30 }, season: "christmas" },
-  { id: "reindeer", kind: "toy", name: "Reindeer Plush", emoji: "🦌", price: 50, description: "Soft antlers, perfect for kicking.", effect: { happiness: 45 }, season: "christmas" },
-  { id: "giftbox", kind: "toy", name: "Surprise Gift Box", emoji: "🎁", price: 60, description: "Crinkly paper and a catnip surprise.", effect: { happiness: 55 }, season: "christmas" },
+  { id: "reindeer", kind: "toy", name: "Reindeer Plush", emoji: "🦌", price: 50, description: "Soft antlers, perfect for kicking.", effect: { happiness: 45 }, season: "christmas", toyStyle: "kicker" },
+  { id: "giftbox", kind: "toy", name: "Surprise Gift Box", emoji: "🎁", price: 60, description: "Crinkly paper and a catnip surprise.", effect: { happiness: 55 }, season: "christmas", sound: "crinkle" },
   { id: "vitamins", kind: "care", name: "Vitamin Treats", emoji: "💊", price: 40, description: "Keeps your cat healthy.", effect: { health: 25 } },
   { id: "brush", kind: "care", name: "Grooming Session", emoji: "🪮", price: 35, description: "Shiny coat, happy cat.", effect: { health: 10, happiness: 15 } },
 ];
@@ -113,6 +119,10 @@ export type Decoration = {
   px: number;
   /** Drawn growing out of a flower pot. */
   pot?: boolean;
+  /** Drawn artwork instead of the emoji (see DecorIcon). */
+  art?: "palm" | "fireplace" | "rug-braided" | "rug-runner" | "rug-shag" | "rug-persian" | "rug-cat";
+  /** Lies flat on the floor (rugs): drawn under the cat, toys and other decorations. */
+  flat?: boolean;
   season?: Season;
 };
 
@@ -125,8 +135,14 @@ export const DECORATIONS: Decoration[] = [
   { id: "fish", name: "Fish Friend", emoji: "🐠", price: 60, description: "Mesmerizing to watch.", px: 56 },
   { id: "disco", name: "Disco Ball", emoji: "🪩", price: 90, description: "Sparkly zoomie fuel.", px: 60 },
   { id: "ficus", name: "Potted Ficus", emoji: "🌳", price: 70, description: "A leafy indoor tree in a clay pot.", px: 165, pot: true },
-  { id: "palm", name: "Potted Palm", emoji: "🌴", price: 95, description: "A tall, breezy palm in a clay pot.", px: 200, pot: true },
+  { id: "palm", name: "Potted Palm", emoji: "🌴", price: 95, description: "A tall, breezy palm in a clay pot.", px: 200, pot: true, art: "palm" },
+  { id: "fireplace", name: "Cozy Fireplace", emoji: "🔥", price: 150, description: "Crackling flames for toasty naps.", px: 150, art: "fireplace" },
   { id: "couch", name: "Comfy Couch", emoji: "🛋️", price: 120, description: "A nap spot deluxe.", px: 200 },
+  { id: "rugbraided", name: "Braided Round Rug", emoji: "🟠", price: 35, description: "A cozy rug of woven rings.", px: 46, art: "rug-braided", flat: true },
+  { id: "rugrunner", name: "Striped Runner", emoji: "🟦", price: 45, description: "A long rug with cheerful stripes.", px: 34, art: "rug-runner", flat: true },
+  { id: "rugshag", name: "Fluffy Pink Rug", emoji: "🩷", price: 50, description: "So soft your cat may never leave.", px: 48, art: "rug-shag", flat: true },
+  { id: "rugcat", name: "Cat Face Rug", emoji: "🐱", price: 70, description: "A rug shaped like a happy cat.", px: 56, art: "rug-cat", flat: true },
+  { id: "rugpersian", name: "Persian Rug", emoji: "🟥", price: 90, description: "An elegant patterned rug.", px: 52, art: "rug-persian", flat: true },
   { id: "tree", name: "Little Tree", emoji: "🎄", price: 80, description: "Perfect for climbing dreams.", px: 175, season: "christmas" },
   { id: "snowman", name: "Snowman", emoji: "⛄", price: 55, description: "A frosty friend who never melts.", px: 120, season: "christmas" },
   { id: "stocking", name: "Christmas Stocking", emoji: "🧦", price: 30, description: "Hang it up for treats.", px: 70, season: "christmas" },
@@ -179,15 +195,66 @@ export function normalizeLayout(raw: unknown): Layout {
 }
 
 export const TOY_MAX_HEALTH = 100;
-export const TOY_HIT_DAMAGE = 20;
 export const MAX_HABITAT_TOYS = 3;
+
+/** Health a toy loses per bat. Pricier toys are sturdier: roughly one play per 5 coins, at least 3. */
+export function toyHitDamage(item: Consumable) {
+  return Math.ceil(TOY_MAX_HEALTH / Math.max(3, Math.round(item.price / 5)));
+}
+
+/** How many bats, kicks or pounces a fresh toy survives. */
+export function toyLifetime(item: Consumable) {
+  return Math.ceil(TOY_MAX_HEALTH / toyHitDamage(item));
+}
 
 /** Happiness gained each time the cat bats a toy; the toy's full value is spread across its lifetime. */
 export function toyHitHappiness(item: Consumable) {
-  return (item.effect.happiness ?? 0) / (TOY_MAX_HEALTH / TOY_HIT_DAMAGE);
+  return (item.effect.happiness ?? 0) / toyLifetime(item);
 }
 
-export const FREE_COSMETICS = ["coat:ginger", "accessory:none"];
+/** Wallpaper and flooring: CSS backgrounds for the habitat's wall and floor. */
+export type Surface = { id: string; name: string; price: number; background: string; season?: Season };
+
+export const WALLPAPERS: Surface[] = [
+  { id: "peach", name: "Warm Peach", price: 0, background: "linear-gradient(to bottom, #ffe9d1, #ffd9b3)" },
+  { id: "mint", name: "Fresh Mint", price: 40, background: "linear-gradient(to bottom, #e6f8ee, #c6ecd7)" },
+  { id: "lavender", name: "Lavender", price: 40, background: "linear-gradient(to bottom, #f3ebff, #dccffa)" },
+  { id: "sky", name: "Sky Blue", price: 40, background: "linear-gradient(to bottom, #e3f3fd, #bae2fb)" },
+  { id: "stripes", name: "Butter Stripes", price: 60, background: "repeating-linear-gradient(90deg, #fff4cf 0 18px, #fde59a 18px 36px)" },
+  { id: "polka", name: "Pink Polka Dots", price: 60, background: "radial-gradient(circle, #f9c4dd 22%, transparent 24%) 0 0 / 30px 30px, radial-gradient(circle, #f9c4dd 22%, transparent 24%) 15px 15px / 30px 30px, #fff1f6" },
+  { id: "plaid", name: "Cozy Plaid", price: 80, background: "repeating-linear-gradient(0deg, rgba(220,38,38,.16) 0 10px, transparent 10px 32px), repeating-linear-gradient(90deg, rgba(30,64,175,.14) 0 10px, transparent 10px 32px), #fdf6ea" },
+  { id: "paws", name: "Paw Prints", price: 70, background: "radial-gradient(ellipse 7px 6px at 50% 60%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 38% 38%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 62% 38%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 30% 50%, #e7b98f 98%, transparent) 0 0 / 46px 46px, radial-gradient(circle 3px at 70% 50%, #e7b98f 98%, transparent) 0 0 / 46px 46px, #fff3e4" },
+  { id: "starry", name: "Starry Night", price: 90, background: "radial-gradient(circle, #fde68a 1.6px, transparent 2.6px) 0 0 / 36px 36px, radial-gradient(circle, #ffffff 1px, transparent 2px) 18px 12px / 36px 36px, linear-gradient(to bottom, #1e1b4b, #3b3486)" },
+  { id: "candycane", name: "Candy Cane", price: 50, background: "repeating-linear-gradient(45deg, #ffffff 0 14px, #fecaca 14px 28px)", season: "christmas" },
+];
+
+export const FLOORS: Surface[] = [
+  { id: "oak", name: "Honey Oak", price: 0, background: "linear-gradient(to bottom, #d9a273, #c48a5c)" },
+  { id: "walnut", name: "Dark Walnut", price: 50, background: "repeating-linear-gradient(90deg, rgba(0,0,0,.14) 0 2px, transparent 2px 70px), linear-gradient(to bottom, #8b5a3c, #6b4226)" },
+  { id: "planks", name: "Pale Planks", price: 60, background: "repeating-linear-gradient(90deg, rgba(120,80,40,.28) 0 2px, transparent 2px 90px), repeating-linear-gradient(0deg, rgba(120,80,40,.2) 0 2px, transparent 2px 24px), linear-gradient(#f1d9b5, #e2c294)" },
+  { id: "carpet", name: "Blue Carpet", price: 60, background: "radial-gradient(circle, rgba(255,255,255,.16) 1px, transparent 1.6px) 0 0 / 6px 6px, linear-gradient(to bottom, #6aa8f5, #3b7fe0)" },
+  { id: "turf", name: "Indoor Turf", price: 60, background: "repeating-linear-gradient(100deg, rgba(255,255,255,.1) 0 3px, transparent 3px 8px), linear-gradient(#86e3a0, #2fb45a)" },
+  { id: "checker", name: "Checkerboard Tiles", price: 70, background: "conic-gradient(#f5f5f4 25%, #57534e 0 50%, #f5f5f4 0 75%, #57534e 0) 0 0 / 44px 44px" },
+  { id: "marble", name: "White Marble", price: 100, background: "linear-gradient(115deg, transparent 40%, rgba(148,163,184,.35) 42%, transparent 44%), linear-gradient(60deg, transparent 65%, rgba(148,163,184,.3) 66%, transparent 68%), linear-gradient(#f8fafc, #e2e8f0)" },
+];
+
+export const FREE_COSMETICS = ["coat:ginger", "accessory:none", "wallpaper:peach", "floor:oak"];
+
+export type CosmeticKind = "coat" | "accessory" | "wallpaper" | "floor";
+
+/** Looks up a "kind:id" cosmetic (coat, accessory, wallpaper or floor). */
+export function findCosmetic(itemId: string): { kind: CosmeticKind; id: string; name: string; price: number; season?: Season } | null {
+  const [kind, id] = itemId.split(":");
+  const list: { id: string; name: string; price: number; season?: Season }[] | null =
+    kind === "coat" ? COATS : kind === "accessory" ? ACCESSORIES : kind === "wallpaper" ? WALLPAPERS : kind === "floor" ? FLOORS : null;
+  const item = list?.find((x) => x.id === id);
+  return item ? { kind: kind as CosmeticKind, id, name: item.name, price: item.price, season: item.season } : null;
+}
+
+export const ALL_COSMETIC_IDS = [
+  ...COATS.map((c) => `coat:${c.id}`), ...ACCESSORIES.map((a) => `accessory:${a.id}`),
+  ...WALLPAPERS.map((w) => `wallpaper:${w.id}`), ...FLOORS.map((f) => `floor:${f.id}`),
+];
 
 export function clamp(n: number, min = 0, max = 100) {
   return Math.max(min, Math.min(max, n));
@@ -253,6 +320,8 @@ export type Profile = {
   fullness: number;
   coat: string;
   accessory: string;
+  wallpaper: string;
+  floor: string;
   timezone: string;
   streak: number;
   completedToday: number;

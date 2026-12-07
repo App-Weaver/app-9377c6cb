@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, type Accessory, type AppState, type Consumable, type Decoration } from "@/lib/game";
+import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FLOORS, FREE_COSMETICS, WALLPAPERS, toyLifetime, type Accessory, type AppState, type Consumable, type Decoration, type Surface } from "@/lib/game";
+import { sfx } from "./sound";
 import { useChristmas } from "./christmas";
 import DecorIcon from "./DecorIcon";
 import CatSprite from "./CatSprite";
@@ -18,6 +19,7 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
     const res = await actions.call("/api/store/buy", "POST", { itemId });
     setBusy(null);
     if (!res) return;
+    sfx.register();
     if (itemId.startsWith("decor:")) {
       actions.toast(res.placed ? `${name} is in your habitat. Drag it anywhere!` : `Bought ${name}! It's in storage until you make room.`, "success");
     } else actions.toast(`Bought ${name}!`, "success");
@@ -75,7 +77,29 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
         <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🪴 Decorations</h2>
         <p className="-mt-1 mb-2 text-xs text-orange-900/60">Placed straight into the habitat. Drag them wherever you like.</p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-          {DECORATIONS.filter((d) => !d.season).map((d) => decorCard(d))}
+          {DECORATIONS.filter((d) => !d.season && !d.flat).map((d) => decorCard(d))}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🧶 Rugs</h2>
+        <p className="-mt-1 mb-2 text-xs text-orange-900/60">Rugs lie on the floor under your cat and toys.</p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          {DECORATIONS.filter((d) => !d.season && d.flat).map((d) => decorCard(d))}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🖌️ Wallpaper</h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          {WALLPAPERS.filter((w) => !w.season || christmas.open || owns(`wallpaper:${w.id}`)).map((w) => surfaceCard("wallpaper", w))}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🪵 Flooring</h2>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          {FLOORS.map((f) => surfaceCard("floor", f))}
         </div>
       </section>
 
@@ -112,6 +136,15 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
         <div className="text-3xl">{c.emoji}</div>
         <p className="mt-1 font-extrabold leading-tight">{c.name}</p>
         <p className="text-xs text-orange-900/60">{c.description}</p>
+        {c.kind === "toy" && (
+          <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold">
+            <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-sky-800">Lasts {toyLifetime(c)} plays</span>
+            {c.toyStyle === "wand" && <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-violet-800">Wand · drag it</span>}
+            {c.toyStyle === "kicker" && <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-violet-800">Kicker</span>}
+            {c.sound === "crinkle" && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800">Crinkly</span>}
+            {c.sound === "jingle" && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800">Jingly</span>}
+          </p>
+        )}
         <p className="mt-1 text-xs font-semibold text-emerald-700">
           {[c.effect.fullness && `+${c.effect.fullness} hunger`, c.effect.happiness && `+${c.effect.happiness} happy`, c.effect.health && `+${c.effect.health} health`].filter(Boolean).join(" · ")}
         </p>
@@ -130,7 +163,7 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
     const count = state.decor.filter((x) => x.itemId === d.id).length;
     return (
       <div key={d.id} className="card flex flex-col p-3">
-        <div className="flex h-12 items-end"><DecorIcon item={d} size={d.pot ? "3rem" : "1.875rem"} /></div>
+        <div className="flex h-12 items-end"><DecorIcon item={d} size={d.pot ? "3rem" : d.flat ? "1.4rem" : d.art ? "2.75rem" : "1.875rem"} /></div>
         <p className="mt-1 font-extrabold leading-tight">{d.name}</p>
         <p className="text-xs text-orange-900/60">{d.description}</p>
         <div className="mt-auto flex items-center justify-between pt-2">
@@ -139,6 +172,22 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
             🪙 {d.price}
           </button>
         </div>
+      </div>
+    );
+  }
+
+  function surfaceCard(kind: "wallpaper" | "floor", s: Surface) {
+    const id = `${kind}:${s.id}`;
+    const equipped = state.profile[kind] === s.id;
+    const wall = kind === "wallpaper" ? s : WALLPAPERS.find((w) => w.id === state.profile.wallpaper) ?? WALLPAPERS[0];
+    const floor = kind === "floor" ? s : FLOORS.find((f) => f.id === state.profile.floor) ?? FLOORS[0];
+    return (
+      <div key={s.id} className={`card flex flex-col items-center p-3 ${equipped ? "ring-2 ring-plum" : ""}`}>
+        <div className="relative h-20 w-full overflow-hidden rounded-xl ring-1 ring-orange-200" style={{ background: wall.background }} aria-hidden>
+          <div className="absolute inset-x-0 bottom-0 h-[32%]" style={{ background: floor.background }} />
+        </div>
+        <p className="mt-1 text-center font-extrabold leading-tight">{s.season === "christmas" && "🎄 "}{s.name}</p>
+        <CosmeticButton id={id} price={s.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, s.name)} onEquip={() => equip(id)} labels={["In use", "Use"]} />
       </div>
     );
   }
@@ -156,9 +205,10 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
   }
 }
 
-function CosmeticButton(p: { id: string; price: number; owned: boolean; equipped: boolean; coins: number; busy: boolean; onBuy: () => void; onEquip: () => void }) {
-  if (p.equipped) return <span className="mt-2 rounded-xl bg-violet-100 px-3 py-1.5 text-xs font-bold text-violet-800">Wearing</span>;
-  if (p.owned) return <button className="btn mt-2 bg-plum px-3 py-1.5 text-white" disabled={p.busy} onClick={p.onEquip}>Wear</button>;
+function CosmeticButton(p: { id: string; price: number; owned: boolean; equipped: boolean; coins: number; busy: boolean; onBuy: () => void; onEquip: () => void; labels?: [string, string] }) {
+  const [on, use] = p.labels ?? ["Wearing", "Wear"];
+  if (p.equipped) return <span className="mt-2 rounded-xl bg-violet-100 px-3 py-1.5 text-xs font-bold text-violet-800">{on}</span>;
+  if (p.owned) return <button className="btn mt-2 bg-plum px-3 py-1.5 text-white" disabled={p.busy} onClick={p.onEquip}>{use}</button>;
   return (
     <button className="btn-primary mt-2 px-3 py-1.5" disabled={p.coins < p.price || p.busy} onClick={p.onBuy}>
       🪙 {p.price}

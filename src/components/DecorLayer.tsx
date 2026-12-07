@@ -37,7 +37,8 @@ export default function DecorLayer({ decor, sceneRef, actions }: { decor: Habita
             minScale={DECOR_SCALE_MIN}
             maxScale={DECOR_SCALE_MAX}
             onScale={(scale) => resize(d.id, scale)}
-            className={`z-[4] p-1 leading-none drop-shadow-md ${selected === d.id ? "z-[25] rounded-xl ring-2 ring-plum/70" : ""}`}
+            maxY={item.flat ? 22 : undefined}
+            className={`${item.flat ? "z-[1]" : "z-[4]"} p-1 leading-none drop-shadow-md ${selected === d.id ? "z-[25] rounded-xl ring-2 ring-plum/70" : ""}`}
           >
             <DecorIcon item={item} size={`calc(${item.px}px * var(--s, 1))`} />
             {selected === d.id && (
