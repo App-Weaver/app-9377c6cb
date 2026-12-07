@@ -80,4 +80,19 @@ export const migrations = [
       `ALTER TABLE chores ADD COLUMN IF NOT EXISTS weekday smallint CHECK (weekday BETWEEN 0 AND 6)`,
     ],
   },
+  {
+    id: "004_habitat_decor",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS habitat_decor (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id text NOT NULL,
+        item_id text NOT NULL,
+        x real NOT NULL DEFAULT 50 CHECK (x BETWEEN 0 AND 100),
+        y real NOT NULL DEFAULT 20 CHECK (y BETWEEN 0 AND 100),
+        placed boolean NOT NULL DEFAULT true,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE INDEX IF NOT EXISTS habitat_decor_user_idx ON habitat_decor (user_id, created_at)`,
+    ],
+  },
 ];

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ACCESSORIES, COATS, CONSUMABLES, FREE_COSMETICS, type AppState } from "@/lib/game";
+import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, type AppState } from "@/lib/game";
 import CatSprite from "./CatSprite";
 import type { Actions } from "./PurrApp";
 
@@ -14,7 +14,10 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
     setBusy(itemId);
     const res = await actions.call("/api/store/buy", "POST", { itemId });
     setBusy(null);
-    if (res) actions.toast(`Bought ${name}!`, "success");
+    if (!res) return;
+    if (itemId.startsWith("decor:")) {
+      actions.toast(res.placed ? `${name} is in your habitat. Drag it anywhere!` : `Bought ${name}! It's in storage until you make room.`, "success");
+    } else actions.toast(`Bought ${name}!`, "success");
   }
 
   async function equip(itemId: string) {
@@ -58,6 +61,30 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
           </div>
         </section>
       ))}
+
+      <section>
+        <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🪴 Decorations</h2>
+        <p className="-mt-1 mb-2 text-xs text-orange-900/60">Placed straight into the habitat. Drag them wherever you like.</p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          {DECORATIONS.map((d) => {
+            const id = `decor:${d.id}`;
+            const count = state.decor.filter((x) => x.itemId === d.id).length;
+            return (
+              <div key={d.id} className="card flex flex-col p-3">
+                <div className="text-3xl">{d.emoji}</div>
+                <p className="mt-1 font-extrabold leading-tight">{d.name}</p>
+                <p className="text-xs text-orange-900/60">{d.description}</p>
+                <div className="mt-auto flex items-center justify-between pt-2">
+                  <span className="text-xs text-orange-900/50">Owned: {count}</span>
+                  <button className="btn-primary px-3 py-1.5" disabled={coins < d.price || busy === id} onClick={() => buy(id, d.name)}>
+                    🪙 {d.price}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       <section>
         <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🎨 Coats</h2>

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { CONSUMABLES, MAX_HABITAT_TOYS, TOY_MAX_HEALTH, type AppState } from "@/lib/game";
+import { CONSUMABLES, DECORATIONS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState } from "@/lib/game";
 import CatSprite, { type CatPose } from "./CatSprite";
+import DecorLayer from "./DecorLayer";
 import type { Actions } from "./PurrApp";
 
 export type HabitatEvent = { type: "celebrate" | "purr" | "eat" | "play"; emoji?: string };
@@ -431,6 +432,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const owned = CONSUMABLES.filter((c) => (state.inventory[c.id] ?? 0) > 0);
   const bowlItem = CONSUMABLES.find((c) => c.id === p.bowl) ?? null;
   const toysFull = state.toys.length >= MAX_HABITAT_TOYS;
+  const storedDecor = state.decor.filter((d) => !d.placed);
+  const decorFull = state.decor.filter((d) => d.placed).length >= MAX_PLACED_DECOR;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
@@ -467,6 +470,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         {/* furniture */}
         <div className="absolute bottom-[24%] right-[5%] text-5xl" aria-hidden>🪴</div>
         <div className="absolute bottom-[8%] left-[4%] h-8 w-24 rounded-[50%] bg-violet-400 shadow-md ring-4 ring-violet-300" aria-hidden />
+
+        <DecorLayer decor={state.decor} sceneRef={sceneRef} actions={actions} />
 
         {/* food bowl: always present, filled when you feed the cat */}
         <button
@@ -549,7 +554,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {f.emoji}
           </span>
         ))}
-        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it</p>
+        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it · drag decorations</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2">
@@ -582,6 +587,30 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           </div>
         )}
       </div>
+      {storedDecor.length > 0 && (
+        <div className="card p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-extrabold">Stored decorations</p>
+            <span className="text-xs text-orange-900/50">{decorFull ? `Up to ${MAX_PLACED_DECOR} in the habitat` : "Tap to place in the habitat"}</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {storedDecor.map((d) => {
+              const item = DECORATIONS.find((x) => x.id === d.itemId);
+              if (!item) return null;
+              return (
+                <button
+                  key={d.id}
+                  disabled={decorFull}
+                  onClick={() => actions.call(`/api/decor/${d.id}`, "PATCH", { placed: true })}
+                  className="flex items-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2 text-sm font-bold ring-1 ring-violet-200 hover:bg-violet-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="text-xl">{item.emoji}</span> {item.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

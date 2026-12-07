@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ACCESSORIES, COATS, CONSUMABLES } from "@/lib/game";
+import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, MAX_PLACED_DECOR } from "@/lib/game";
 import { HttpError, str, withUser, readJson } from "@/lib/state";
 
 export const POST = withUser(async (user, request) => {
@@ -24,6 +24,26 @@ export const POST = withUser(async (user, request) => {
   }
 
   const [kind, id] = itemId.split(":");
+
+  if (kind === "decor") {
+    const deco = DECORATIONS.find((d) => d.id === id);
+    if (!deco) throw new HttpError(404, "Item not found.");
+    const x = Math.round(15 + Math.random() * 70);
+    const y = Math.round(12 + Math.random() * 14);
+    const rows = await sql`
+      WITH paid AS (
+        UPDATE profiles SET coins = coins - ${deco.price}
+        WHERE user_id = ${user.id} AND coins >= ${deco.price}
+        RETURNING 1
+      )
+      INSERT INTO habitat_decor (user_id, item_id, x, y, placed)
+      SELECT ${user.id}, ${id}, ${x}, ${y},
+        (SELECT count(*) FROM habitat_decor WHERE user_id = ${user.id} AND placed) < ${MAX_PLACED_DECOR}
+      FROM paid
+      RETURNING placed`;
+    if (rows.length === 0) throw new HttpError(400, "Not enough coins. Finish a chore to earn more!");
+    return { purchased: itemId, placed: Boolean(rows[0].placed) };
+  }
   const cosmetic =
     kind === "coat" ? COATS.find((c) => c.id === id) : kind === "accessory" ? ACCESSORIES.find((a) => a.id === id) : undefined;
   if (!cosmetic) throw new HttpError(404, "Item not found.");
