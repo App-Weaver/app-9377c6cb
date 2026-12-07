@@ -18,7 +18,7 @@ const SUGGEST_DEFAULT = "a simple weekly routine to keep my home tidy";
 
 export default function ChatPanel({ catName, actions }: { catName: string; actions: Actions }) {
   const [messages, setMessages] = useState<Msg[]>([
-    { id: 0, from: "cat", text: `Mrrp! I'm ${catName}. Tell me what's feeling hard and I'll help you find a tiny first step.` },
+    { id: 0, from: "cat", text: `Mrrp! I'm ${catName}. Tell me what's going on at home. I'll cheer you on and suggest chores you can add with a tap.` },
   ]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,10 +35,11 @@ export default function ChatPanel({ catName, actions }: { catName: string; actio
     const msg = content.trim() || (mode === "suggest" ? SUGGEST_DEFAULT : "");
     if (!msg || busy || blocked) return;
     setTemp(null);
+    const history = messages.slice(1).slice(-8).map((m) => ({ from: m.from, text: m.text }));
     setMessages((m) => [...m, { id: idRef.current++, from: "me", text: mode === "suggest" ? `Suggest chores: ${msg}` : msg }]);
     setText("");
     setBusy(true);
-    const res = await api<{ output: string; suggestions?: ChoreSuggestion[] }>("/api/ai", "POST", { mode, text: msg.slice(0, mode === "suggest" ? 300 : 1000) });
+    const res = await api<{ output: string; suggestions?: ChoreSuggestion[] }>("/api/ai", "POST", { mode, text: msg.slice(0, mode === "suggest" ? 300 : 1000), history });
     setBusy(false);
     if (!res.ok) {
       if (res.aiState === "disabled" || res.aiState === "quota" || res.aiState === "signin") {
