@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { FIXTURES, clampFixture, type FixtureId } from "@/lib/game";
 import { HttpError, withUser, readJson } from "@/lib/state";
 
-/** Moves a built-in habitat fixture (window, wall art, plant, rug, cushion or food bowl). */
+/** Moves a built-in habitat fixture (window, wall art, plant, rug or cushion). */
 export const PATCH = withUser(async (user, request) => {
   const body = await readJson(request);
   const item = body.item as FixtureId;

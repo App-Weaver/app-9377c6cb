@@ -157,7 +157,7 @@ export const DECOR_SCALE_MAX = 2.5;
 export const clampDecorScale = (v: number) => Math.round(Math.max(DECOR_SCALE_MIN, Math.min(DECOR_SCALE_MAX, v)) * 100) / 100;
 
 /** Built-in habitat furniture the user can rearrange. x = horizontal center, y = distance from the floor (% of the habitat). */
-export const FIXTURES = ["window", "art", "plant", "rug", "cushion", "bowl"] as const;
+export const FIXTURES = ["window", "art", "plant", "rug", "cushion"] as const;
 export type FixtureId = (typeof FIXTURES)[number];
 export type Pos = { x: number; y: number };
 export type Layout = Record<FixtureId, Pos>;
@@ -168,11 +168,10 @@ export const DEFAULT_LAYOUT: Layout = {
   plant: { x: 92, y: 24 },
   rug: { x: 50, y: 6 },
   cushion: { x: 13, y: 8 },
-  bowl: { x: 24, y: 7 },
 };
 
 /** Floor items stay on the floor so the cat can reach them. */
-export const FIXTURE_MAX_Y: Record<FixtureId, number> = { window: 62, art: 82, plant: 80, rug: 22, cushion: 24, bowl: 20 };
+export const FIXTURE_MAX_Y: Record<FixtureId, number> = { window: 62, art: 82, plant: 80, rug: 22, cushion: 24 };
 
 export function clampFixture(id: FixtureId, x: number, y: number): Pos {
   return {

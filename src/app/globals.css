@@ -55,7 +55,11 @@ body {
 .toy-roll-right { animation: toyRollRight 650ms ease-out; }
 .toy-roll-left { animation: toyRollLeft 650ms ease-out; }
 .toy-poof { animation: toyPoof 900ms ease-out forwards; }
-.bowl-fill { animation: bowlFill 400ms ease-out; }
+.bowl-pop { animation: bowlPop 350ms ease-out; }
+@keyframes bowlPop {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.6); }
+  100% { opacity: 1; transform: none; }
+}
 @keyframes toyRollRight {
   0% { transform: rotate(0) translateY(0); }
   40% { transform: rotate(240deg) translateY(-10px); }
@@ -70,10 +74,6 @@ body {
   0% { transform: scale(1); opacity: 1; }
   40% { transform: scale(1.4) rotate(15deg); opacity: 0.8; }
   100% { transform: scale(0) rotate(-30deg); opacity: 0; }
-}
-@keyframes bowlFill {
-  0% { transform: translateY(-16px); opacity: 0; }
-  100% { transform: translateY(0); opacity: 1; }
 }
 .cat-flip {
   transition: transform 0.25s ease;

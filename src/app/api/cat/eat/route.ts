@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { CONSUMABLES } from "@/lib/game";
 import { withUser } from "@/lib/state";
 
-/** The cat eats whatever is in its bowl; the bowl stays in the habitat, empty. */
+/** The cat eats whatever is in its bowl; the empty bowl is then cleared away. */
 export const POST = withUser(async (user) => {
   const sql = await db();
   const [prev] = (await sql`SELECT bowl_item FROM profiles WHERE user_id = ${user.id}`) as { bowl_item: string | null }[];

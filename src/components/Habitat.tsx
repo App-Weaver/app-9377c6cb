@@ -27,6 +27,9 @@ type Poof = { id: string; emoji: string; x: number };
 
 const TOY_MIN_X = 6;
 const TOY_MAX_X = 94;
+const BOWL_MIN_X = 10;
+const BOWL_MAX_X = 90;
+const BOWL_DEFAULT_X = 28;
 
 function defaultToyX(id: string) {
   let h = 0;
@@ -73,6 +76,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   /** Kicker toy the cat is hugging and bunny-kicking. */
   const [hug, setHug] = useState<{ toyId: string; emoji: string } | null>(null);
   /** Wand toy the user is holding up in the air. */
+  const [bowlAt, setBowlAt] = useState<number | null>(null);
   const [wand, setWand] = useState<{ toyId: string; x: number; y: number } | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(p.catName);
@@ -84,7 +88,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const toysRef = useRef(state.toys);
   const toyPosRef = useRef(toyPos);
   const bowlRef = useRef(p.bowl);
-  const bowlXRef = useRef(p.layout.bowl.x);
+  const bowlXRef = useRef(bowlAt ?? BOWL_DEFAULT_X);
   const cushionXRef = useRef(p.layout.cushion.x);
   const poseRef = useRef<CatPose>("idle");
   const phase = useRef<{ kind: "awake" | "asleep"; until: number }>({ kind: "awake", until: 0 });
@@ -95,10 +99,10 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     toysRef.current = state.toys;
     toyPosRef.current = toyPos;
     bowlRef.current = p.bowl;
-    bowlXRef.current = p.layout.bowl.x;
+    bowlXRef.current = bowlAt ?? BOWL_DEFAULT_X;
     cushionXRef.current = p.layout.cushion.x;
     poseRef.current = pose;
-  }, [mood, x, state.toys, toyPos, p.bowl, p.layout.bowl.x, p.layout.cushion.x, pose]);
+  }, [mood, x, state.toys, toyPos, p.bowl, bowlAt, p.layout.cushion.x, pose]);
 
   /** Poking, rubbing, feeding or playing wakes a sleeping cat for a fresh awake stretch. */
   const wakeUp = useCallback(() => {
@@ -243,7 +247,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         if (res?.ate) {
           const food = CONSUMABLES.find((c) => c.id === res.ate);
           float("😋", 3);
-          actions.toast(`${p.catName} finished the ${food?.name ?? "food"}. The bowl is empty.`, "success");
+          actions.toast(`${p.catName} finished the ${food?.name ?? "food"}.`, "success");
         }
         schedule(wanderRef.current, 900);
       }, 2800);
@@ -345,9 +349,10 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
   useEffect(() => {
     if (phase.current.until === 0) phase.current.until = Date.now() + minutes(3, 6);
-    schedule(wander, 800);
+    // Start once; re-running on every parent render would cancel whatever the cat is in the middle of.
+    schedule(() => wanderRef.current(), 800);
     return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [schedule, wander]);
+  }, [schedule]);
 
 
   const react = useCallback(
@@ -508,15 +513,22 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     const item = CONSUMABLES.find((c) => c.id === itemId);
     if (!item) return;
     if (item.kind === "food" && p.bowl) {
-      actions.toast(`The bowl is already full. ${p.catName} will eat it soon!`);
+      actions.toast(`${p.catName} already has food. Let it finish eating first!`);
       return;
     }
     const res = await actions.call("/api/items/use", "POST", { itemId });
     if (!res) return;
     wakeUp();
     if (item.kind === "food") {
+      // Set the bowl down just in front of the cat.
+      const ahead = (facing === "right" ? 1 : -1) * pxToPct(70);
+      let spot = xRef.current + ahead;
+      if (spot < BOWL_MIN_X || spot > BOWL_MAX_X) spot = xRef.current - ahead;
+      spot = Math.max(BOWL_MIN_X, Math.min(BOWL_MAX_X, spot));
+      setBowlAt(spot);
+      bowlXRef.current = spot;
       bowlRef.current = itemId;
-      actions.toast(`You filled the bowl with ${item.name}.`, "success");
+      actions.toast(`You set down a bowl of ${item.name}.`, "success");
       if (!eatingRef.current) {
         busyUntil.current = 0;
         schedule(wander, 500);
@@ -543,15 +555,6 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     };
   }
 
-  function onBowlTap() {
-    if (p.bowl) {
-      actions.toast(`The bowl is full of ${CONSUMABLES.find((c) => c.id === p.bowl)?.name ?? "food"}.`);
-      return;
-    }
-    const food = CONSUMABLES.filter((c) => c.kind === "food" && (state.inventory[c.id] ?? 0) > 0)[0];
-    if (food) void giveItem(food.id);
-    else actions.toast("The bowl is empty. Buy food in the Store to fill it.");
-  }
 
   // Tapping a toy flicks it across the room; the cat chases it.
   function onToyTap(toyId: string) {
@@ -706,24 +709,23 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
         <DecorLayer decor={state.decor} sceneRef={sceneRef} actions={actions} />
 
-        {/* food bowl: always present, filled when you feed the cat; drag to move */}
-        <Draggable
-          {...fixture("bowl")}
-          onTap={onBowlTap}
-          label={bowlItem ? `Food bowl with ${bowlItem.name}. Tap to check it` : "Empty food bowl. Tap to fill it"}
-          className="z-[5]"
-        >
-          <span className="relative block h-7 w-16">
-            {bowlItem && (
-              <span className="bowl-fill absolute -top-4 left-1/2 -translate-x-1/2 text-2xl leading-none" key={bowlItem.id}>
-                {bowlItem.emoji}
-              </span>
-            )}
-            <span className={`absolute inset-x-0 top-0 h-2.5 rounded-[50%] ${bowlItem ? "bg-amber-700" : "bg-sky-900/40"} ring-2 ring-sky-600`} />
-            <span className="absolute inset-x-1 bottom-0 top-1 rounded-b-[2rem] bg-gradient-to-b from-sky-400 to-sky-600 shadow-md" />
-            <span className="absolute inset-x-3 top-3.5 text-center text-[9px] font-black tracking-wider text-white/90">MEOW</span>
+        {/* food bowl: set down when you feed the cat, gone once it has eaten */}
+        {bowlItem && (
+          <span
+            key={bowlItem.id}
+            className="bowl-pop pointer-events-none absolute bottom-[7%] z-[5] -translate-x-1/2"
+            style={{ left: `${bowlAt ?? BOWL_DEFAULT_X}%` }}
+            role="img"
+            aria-label={`Food bowl with ${bowlItem.name}`}
+          >
+            <span className="relative block h-7 w-16">
+              <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-2xl leading-none">{bowlItem.emoji}</span>
+              <span className="absolute inset-x-0 top-0 h-2.5 rounded-[50%] bg-amber-700 ring-2 ring-sky-600" />
+              <span className="absolute inset-x-1 bottom-0 top-1 rounded-b-[2rem] bg-gradient-to-b from-sky-400 to-sky-600 shadow-md" />
+              <span className="absolute inset-x-3 top-3.5 text-center text-[9px] font-black tracking-wider text-white/90">MEOW</span>
+            </span>
           </span>
-        </Draggable>
+        )}
 
         {/* toys the cat can bat around */}
         {state.toys.map((t) => {
@@ -824,11 +826,11 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
                 key={c.id}
                 onClick={() => giveItem(c.id)}
                 disabled={(c.kind === "food" && !!p.bowl) || (c.kind === "toy" && toysFull)}
-                title={c.kind === "food" && p.bowl ? "The bowl is already full" : c.kind === "toy" && toysFull ? `Up to ${MAX_HABITAT_TOYS} toys at a time` : undefined}
+                title={c.kind === "food" && p.bowl ? `${p.catName} is still eating` : c.kind === "toy" && toysFull ? `Up to ${MAX_HABITAT_TOYS} toys at a time` : undefined}
                 className="flex items-center gap-1.5 rounded-xl bg-orange-50 px-3 py-2 text-sm font-bold ring-1 ring-orange-200 hover:bg-orange-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span className="text-xl">{c.emoji}</span> {c.name} <span className="rounded-full bg-white px-1.5 text-xs">×{state.inventory[c.id]}</span>
-                {c.kind === "food" && <span className="text-[10px] font-semibold text-orange-900/50">{p.bowl ? "bowl full" : "fill bowl"}</span>}
+                {c.kind === "food" && <span className="text-[10px] font-semibold text-orange-900/50">{p.bowl ? "eating" : "feed"}</span>}
               </button>
             ))}
           </div>
