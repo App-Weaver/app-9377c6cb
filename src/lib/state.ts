@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getSessionUser, type SessionUser } from "@/lib/auth/server";
-import { decayMeters, normalizeLayout, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
+import { decayMeters, normalizeChoreSort, normalizeLayout, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
 
 type ProfileRow = {
   user_id: string;
@@ -18,6 +18,7 @@ type ProfileRow = {
   last_pet_at: string | null;
   bowl_item: string | null;
   layout: unknown;
+  chore_sort: unknown;
   created_at: string;
 };
 
@@ -74,7 +75,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
   const [choreRows, invRows, ownedRows, statRows, toyRows, decorRows] = (await Promise.all([
     sql`
       WITH today AS (SELECT (now() AT TIME ZONE ${p.timezone})::date AS d)
-      SELECT id, parent_id, title, notes, difficulty, points, recurrence, weekday, created_at,
+      SELECT id, parent_id, title, notes, difficulty, points, recurrence, weekday, created_at, priority, sort_order, stack_id, stack_pos,
         CASE WHEN recurrence = 'weekly' AND weekday IS NOT NULL
           THEN (weekday - EXTRACT(DOW FROM (SELECT d FROM today))::int + 7) % 7 END AS days_until_due,
         CASE recurrence
@@ -119,6 +120,10 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     weekday: r.weekday === null || r.weekday === undefined ? null : Number(r.weekday),
     daysUntilDue: r.days_until_due === null || r.days_until_due === undefined ? null : Number(r.days_until_due),
     done: Boolean(r.done),
+    priority: Number(r.priority ?? 2),
+    sortOrder: r.sort_order === null || r.sort_order === undefined ? null : Number(r.sort_order),
+    stackId: r.stack_id ? String(r.stack_id) : null,
+    stackPos: r.stack_pos === null || r.stack_pos === undefined ? null : Number(r.stack_pos),
     createdAt: new Date(String(r.created_at)).toISOString(),
   }));
 
@@ -136,6 +141,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     lastChoreAt: p.last_chore_at ? new Date(p.last_chore_at).toISOString() : null,
     bowl: p.bowl_item ?? null,
     layout: normalizeLayout(p.layout),
+    choreSort: normalizeChoreSort(p.chore_sort),
   };
   const toys: HabitatToy[] = toyRows.map((r) => ({ id: String(r.id), itemId: r.item_id, health: Number(r.health) }));
 
@@ -187,6 +193,12 @@ export function parseSchedule(body: Record<string, unknown>): { recurrence: Recu
     return { recurrence: "weekly", weekday };
   }
   return { recurrence: "once", weekday: null };
+}
+
+export function parsePriority(v: unknown): number {
+  const n = Number(v);
+  if (![1, 2, 3].includes(n)) throw new HttpError(400, "Pick a priority.");
+  return n;
 }
 
 export function isUuid(v: string) {

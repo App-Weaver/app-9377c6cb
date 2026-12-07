@@ -99,4 +99,15 @@ export const migrations = [
     id: "005_habitat_layout",
     statements: [`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS layout jsonb NOT NULL DEFAULT '{}'::jsonb`],
   },
+  {
+    id: "006_chore_priority_order_stacks",
+    statements: [
+      `ALTER TABLE chores ADD COLUMN IF NOT EXISTS priority smallint NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 3)`,
+      `ALTER TABLE chores ADD COLUMN IF NOT EXISTS sort_order double precision`,
+      `ALTER TABLE chores ADD COLUMN IF NOT EXISTS stack_id uuid`,
+      `ALTER TABLE chores ADD COLUMN IF NOT EXISTS stack_pos integer`,
+      `CREATE INDEX IF NOT EXISTS chores_stack_idx ON chores (stack_id) WHERE stack_id IS NOT NULL`,
+      `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS chore_sort jsonb NOT NULL DEFAULT '{}'::jsonb`,
+    ],
+  },
 ];

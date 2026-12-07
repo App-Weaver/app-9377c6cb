@@ -1,11 +1,43 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { DIFFICULTIES, WEEKDAYS, type AppState, type Chore, type Recurrence } from "@/lib/game";
+import { useEffect, useRef, useState } from "react";
+import { DIFFICULTIES, PRIORITIES, WEEKDAYS, type AppState, type Chore, type ChoreCategory, type Recurrence } from "@/lib/game";
 import { api } from "./api";
 import type { Actions } from "./PurrApp";
 
 type Props = { state: AppState; actions: Actions };
+
+/** A list entry: a single chore, or a stack of chores that must be done in order. */
+type Unit = { key: string; stackId: string | null; chores: Chore[]; priority: number; order: number | null; done: boolean; due: number; created: string };
+
+function toUnits(top: Chore[]): Unit[] {
+  const units: Unit[] = [];
+  const stacks = new Map<string, Unit>();
+  for (const c of top) {
+    if (c.stackId && stacks.has(c.stackId)) {
+      stacks.get(c.stackId)!.chores.push(c);
+      continue;
+    }
+    const u: Unit = { key: c.stackId ? `stack:${c.stackId}` : c.id, stackId: c.stackId, chores: [c], priority: 0, order: null, done: true, due: 7, created: c.createdAt };
+    units.push(u);
+    if (c.stackId) stacks.set(c.stackId, u);
+  }
+  for (const u of units) {
+    u.chores.sort((a, b) => (a.stackPos ?? 0) - (b.stackPos ?? 0));
+    u.priority = Math.max(...u.chores.map((c) => c.priority));
+    const orders = u.chores.map((c) => c.sortOrder).filter((o): o is number => o !== null);
+    u.order = orders.length ? Math.min(...orders) : null;
+    u.done = u.chores.every((c) => c.done);
+    u.due = Math.min(7, ...u.chores.filter((c) => !c.done).map((c) => c.daysUntilDue ?? 7));
+  }
+  return units;
+}
+
+function sortUnits(units: Unit[], mode: "priority" | "custom", weekly: boolean) {
+  const byPriority = (a: Unit, b: Unit) =>
+    b.priority - a.priority || (weekly ? Number(a.done) - Number(b.done) || a.due - b.due : 0) || a.created.localeCompare(b.created);
+  return [...units].sort((a, b) => (mode === "custom" ? (a.order ?? Infinity) - (b.order ?? Infinity) || byPriority(a, b) : byPriority(a, b)));
+}
 
 export default function ChoreList({ state, actions }: Props) {
   const [adding, setAdding] = useState(false);
@@ -14,14 +46,15 @@ export default function ChoreList({ state, actions }: Props) {
 
   const top = state.chores.filter((c) => !c.parentId);
   const subsOf = (id: string) => state.chores.filter((c) => c.parentId === id);
-  const daily = top.filter((c) => c.recurrence === "daily");
-  const once = top.filter((c) => c.recurrence === "once" && !c.done);
-  const doneOnce = top.filter((c) => c.recurrence === "once" && c.done);
-  const dailyDone = daily.filter((c) => c.done).length;
-  const weekly = top
-    .filter((c) => c.recurrence === "weekly")
-    .sort((a, b) => Number(a.done) - Number(b.done) || (a.daysUntilDue ?? 7) - (b.daysUntilDue ?? 7));
-  const weeklyDueToday = weekly.filter((c) => c.daysUntilDue === 0 && !c.done).length;
+  const units = toUnits(top);
+  const sortMode = state.profile.choreSort;
+  const daily = sortUnits(units.filter((u) => u.chores[0].recurrence === "daily"), sortMode.daily, false);
+  const weekly = sortUnits(units.filter((u) => u.chores[0].recurrence === "weekly"), sortMode.weekly, true);
+  const once = sortUnits(units.filter((u) => u.chores[0].recurrence === "once" && !u.done), sortMode.once, false);
+  const doneOnce = units.filter((u) => u.chores[0].recurrence === "once" && u.done);
+  const dailyChores = top.filter((c) => c.recurrence === "daily");
+  const dailyDone = dailyChores.filter((c) => c.done).length;
+  const weeklyDueToday = top.filter((c) => c.recurrence === "weekly" && c.daysUntilDue === 0 && !c.done).length;
 
   async function toggle(chore: Chore) {
     if (chore.done) {
@@ -48,6 +81,35 @@ export default function ChoreList({ state, actions }: Props) {
     setExpanded,
   };
 
+  async function reorder(category: ChoreCategory, keys: string[], list: Unit[]) {
+    const byKey = new Map(list.map((u) => [u.key, u]));
+    const ids = keys.flatMap((k) => byKey.get(k)?.chores.map((c) => c.id) ?? []);
+    await actions.call("/api/chores/reorder", "POST", { category, ids });
+  }
+
+  function section(category: ChoreCategory, title: string, hint: string | undefined, list: Unit[]) {
+    if (list.length === 0) return null;
+    return (
+      <Section
+        title={title}
+        hint={hint}
+        sort={{
+          mode: sortMode[category],
+          reset: () => actions.call("/api/profile", "PATCH", { choreSort: { category, mode: "priority" } }),
+        }}
+      >
+        <SortableList
+          items={list}
+          label={(u) => (u.stackId ? `stack starting with ${u.chores[0].title}` : u.chores[0].title)}
+          onReorder={(keys) => reorder(category, keys, list)}
+          render={(u, handle) =>
+            u.stackId ? <StackCard unit={u} handle={handle} rowProps={rowProps} /> : <ChoreRow chore={u.chores[0]} handle={handle} {...rowProps} />
+          }
+        />
+      </Section>
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 space-y-3 p-4 pb-2">
@@ -55,7 +117,7 @@ export default function ChoreList({ state, actions }: Props) {
           <div className="flex-1">
             <p className="text-xs font-bold uppercase tracking-wide text-orange-900/50">Today</p>
             <p className="font-extrabold text-orange-950">
-              {state.profile.completedToday} chore{state.profile.completedToday === 1 ? "" : "s"} done · {dailyDone}/{daily.length} dailies
+              {state.profile.completedToday} chore{state.profile.completedToday === 1 ? "" : "s"} done · {dailyDone}/{dailyChores.length} dailies
               {weeklyDueToday > 0 && ` · ${weeklyDueToday} weekly due`}
             </p>
           </div>
@@ -63,11 +125,11 @@ export default function ChoreList({ state, actions }: Props) {
             {adding ? "Close" : "+ Add chore"}
           </button>
         </div>
-        {adding && <ChoreForm actions={actions} onDone={() => setAdding(false)} />}
-        {editing && <ChoreForm actions={actions} chore={editing} onDone={() => setEditing(null)} />}
+        {adding && <ChoreForm actions={actions} all={top} onDone={() => setAdding(false)} />}
+        {editing && <ChoreForm key={editing.id} actions={actions} all={top} chore={editing} onDone={() => setEditing(null)} />}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-6">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-6" data-scroll-list>
         {top.length === 0 && !adding && (
           <div className="card p-6 text-center">
             <p className="text-4xl">🧺</p>
@@ -76,48 +138,46 @@ export default function ChoreList({ state, actions }: Props) {
             <button className="btn-primary mt-4" onClick={() => setAdding(true)}>Add your first chore</button>
           </div>
         )}
-        {daily.length > 0 && (
-          <Section title="Daily routine" hint="Resets every midnight">
-            {daily.map((c) => <ChoreRow key={c.id} chore={c} {...rowProps} />)}
-          </Section>
-        )}
-        {weekly.length > 0 && (
-          <Section title="Weekly" hint="Resets on its day each week">
-            {weekly.map((c) => <ChoreRow key={c.id} chore={c} {...rowProps} />)}
-          </Section>
-        )}
-        {once.length > 0 && (
-          <Section title="One-off chores">
-            {once.map((c) => <ChoreRow key={c.id} chore={c} {...rowProps} />)}
-          </Section>
-        )}
+        {section("daily", "Daily routine", "Resets every midnight", daily)}
+        {section("weekly", "Weekly", "Resets on its day each week", weekly)}
+        {section("once", "One-off chores", undefined, once)}
         {doneOnce.length > 0 && (
           <Section title="Completed">
-            {doneOnce.map((c) => <ChoreRow key={c.id} chore={c} {...rowProps} />)}
+            {doneOnce.map((u) => (
+              <li key={u.key}>
+                {u.stackId ? <StackCard unit={u} rowProps={rowProps} /> : <ChoreRow chore={u.chores[0]} {...rowProps} />}
+              </li>
+            ))}
           </Section>
         )}
         {top.length > 0 && (
-          <p className="text-center text-xs text-orange-900/50">Tip: swipe a chore right to complete it, or left to edit.</p>
+          <p className="text-center text-xs text-orange-900/50">Tip: swipe a chore right to complete it, or left to edit. Drag ⠿ to reorder.</p>
         )}
       </div>
     </div>
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+function Section({ title, hint, sort, children }: { title: string; hint?: string; sort?: { mode: "priority" | "custom"; reset: () => void }; children: React.ReactNode }) {
   return (
     <div>
-      <div className="mb-2 flex items-baseline justify-between">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-extrabold uppercase tracking-wide text-orange-900/60">{title}</h2>
-        {hint && <span className="text-xs text-orange-900/40">{hint}</span>}
+        <span className="flex items-baseline gap-2 text-xs text-orange-900/40">
+          {hint}
+          {sort?.mode === "custom" && (
+            <button className="font-bold text-accent underline-offset-2 hover:underline" onClick={sort.reset}>
+              Sort by priority
+            </button>
+          )}
+        </span>
       </div>
       <ul className="space-y-2">{children}</ul>
     </div>
   );
 }
 
-type RowProps = {
-  chore: Chore;
+type RowBase = {
   actions: Actions;
   onToggle: (c: Chore) => void;
   onEdit: (c: Chore) => void;
@@ -126,15 +186,52 @@ type RowProps = {
   setExpanded: (id: string | null) => void;
 };
 
-function ChoreRow({ chore, actions, onToggle, onEdit, subsOf, expanded, setExpanded }: RowProps) {
+type RowProps = RowBase & {
+  chore: Chore;
+  handle?: HandleProps;
+  /** Title of the earlier stack chore that must be finished first. */
+  lockedBy?: string;
+  step?: number;
+};
+
+function StackCard({ unit, handle, rowProps }: { unit: Unit; handle?: HandleProps; rowProps: RowBase }) {
+  const doneCount = unit.chores.filter((c) => c.done).length;
+  return (
+    <div className="rounded-2xl border-2 border-dashed border-violet-200 bg-violet-50/60 p-2">
+      <div className="mb-2 flex items-center gap-2 px-1">
+        {handle && <DragHandle {...handle} />}
+        <p className="flex-1 text-xs font-extrabold uppercase tracking-wide text-violet-900/70">📚 Stack · do in order</p>
+        <span className="text-xs font-bold text-violet-900/60">{doneCount}/{unit.chores.length} done</span>
+      </div>
+      <ul className="space-y-2">
+        <SortableList
+          items={unit.chores.map((c) => ({ ...c, key: c.id }))}
+          label={(c) => c.title}
+          onReorder={(ids) => rowProps.actions.call("/api/chores/reorder", "POST", { stackId: unit.stackId, ids })}
+          render={(c, h) => {
+            const i = unit.chores.findIndex((x) => x.id === c.id);
+            const blocker = unit.chores.slice(0, i).find((x) => !x.done);
+            return <ChoreRow chore={c} handle={h} lockedBy={c.done ? undefined : blocker?.title} step={i + 1} {...rowProps} />;
+          }}
+        />
+      </ul>
+    </div>
+  );
+}
+
+function ChoreRow({ chore, actions, onToggle: toggleChore, onEdit, subsOf, expanded, setExpanded, handle, lockedBy, step }: RowProps) {
   const subs = subsOf(chore.id);
   const subsDone = subs.filter((s) => s.done).length;
   const isOpen = expanded === chore.id;
   const diff = DIFFICULTIES.find((d) => d.level === chore.difficulty);
+  const onToggle = (c: Chore) => {
+    if (c.id === chore.id && lockedBy) actions.toast(`Finish “${lockedBy}” first. It comes earlier in this stack.`, "error");
+    else toggleChore(c);
+  };
   const swipe = useSwipe({ onRight: () => onToggle(chore), onLeft: () => onEdit(chore) });
 
   return (
-    <li className="relative overflow-hidden rounded-2xl">
+    <div className="relative overflow-hidden rounded-2xl">
       <div className="absolute inset-0 flex items-center justify-between px-5 text-sm font-extrabold text-white">
         <span className={`${swipe.dx > 0 ? "opacity-100" : "opacity-0"}`}>{chore.done ? "↩ Undo" : "✓ Done"}</span>
         <span className={`${swipe.dx < 0 ? "opacity-100" : "opacity-0"}`}>✎ Edit</span>
@@ -146,18 +243,26 @@ function ChoreRow({ chore, actions, onToggle, onEdit, subsOf, expanded, setExpan
         className={`relative ${swipe.dragging ? "" : "transition-transform"} card select-none p-3 ${chore.done ? "bg-orange-50/90" : ""}`}
       >
         <div className="flex items-start gap-3">
+          {handle && <DragHandle {...handle} />}
           <button
             onClick={() => onToggle(chore)}
-            aria-label={chore.done ? `Mark “${chore.title}” not done` : `Complete “${chore.title}”`}
+            aria-label={lockedBy ? `“${chore.title}” is locked until “${lockedBy}” is done` : chore.done ? `Mark “${chore.title}” not done` : `Complete “${chore.title}”`}
             className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-black transition ${
-              chore.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-orange-300 text-transparent hover:border-emerald-500 hover:text-emerald-500"
+              lockedBy
+                ? "border-orange-200 bg-orange-100 text-xs"
+                : chore.done ? "border-emerald-500 bg-emerald-500 text-white" : "border-orange-300 text-transparent hover:border-emerald-500 hover:text-emerald-500"
             }`}
           >
-            ✓
+            {lockedBy ? "🔒" : "✓"}
           </button>
           <button className="min-w-0 flex-1 text-left" onClick={() => setExpanded(isOpen ? null : chore.id)} aria-expanded={isOpen}>
-            <p className={`font-bold leading-snug ${chore.done ? "text-orange-900/50 line-through" : "text-orange-950"}`}>{chore.title}</p>
+            <p className={`font-bold leading-snug ${chore.done ? "text-orange-900/50 line-through" : lockedBy ? "text-orange-950/50" : "text-orange-950"}`}>
+              {step !== undefined && <span className="mr-1.5 rounded-md bg-violet-200 px-1.5 text-xs font-black text-violet-900">{step}</span>}
+              {chore.title}
+            </p>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+              {!chore.parentId && chore.priority === 3 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-white">↑ High</span>}
+              {!chore.parentId && chore.priority === 1 && <span className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-600">↓ Low</span>}
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">🪙 {chore.points}</span>
               <span className="rounded-full bg-orange-100 px-2 py-0.5 text-orange-800">{diff?.label}</span>
               {chore.recurrence === "daily" && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">Daily</span>}
@@ -173,6 +278,7 @@ function ChoreRow({ chore, actions, onToggle, onEdit, subsOf, expanded, setExpan
                   <span className="rounded-full bg-orange-50 px-2 py-0.5 text-orange-800/70">Due in {chore.daysUntilDue} day{chore.daysUntilDue === 1 ? "" : "s"}</span>
                 ) : null
               )}
+              {lockedBy && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-orange-800/70">After “{lockedBy}”</span>}
               {subs.length > 0 && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">{subsDone}/{subs.length} steps</span>}
             </div>
           </button>
@@ -180,7 +286,7 @@ function ChoreRow({ chore, actions, onToggle, onEdit, subsOf, expanded, setExpan
         </div>
         {isOpen && <ChoreDetails chore={chore} subs={subs} actions={actions} onEdit={onEdit} onToggle={onToggle} />}
       </div>
-    </li>
+    </div>
   );
 }
 
@@ -291,7 +397,15 @@ function ChoreDetails({ chore, subs, actions, onEdit, onToggle }: { chore: Chore
   );
 }
 
-function ChoreForm({ actions, chore, onDone }: { actions: Actions; chore?: Chore; onDone: () => void }) {
+function ChoreForm({ actions, all, chore, onDone }: { actions: Actions; all: Chore[]; chore?: Chore; onDone: () => void }) {
+  const prevInStack = chore?.stackId
+    ? all.filter((c) => c.stackId === chore.stackId && (c.stackPos ?? 0) < (chore.stackPos ?? 0)).sort((a, b) => (b.stackPos ?? 0) - (a.stackPos ?? 0))[0]
+    : undefined;
+  const initialAfter = prevInStack?.id ?? "";
+  const [priority, setPriority] = useState(chore?.priority ?? 2);
+  const [after, setAfter] = useState(initialAfter);
+  const afterOptions = all.filter((c) => c.id !== chore?.id && !(c.recurrence === "once" && c.done && c.stackId !== chore?.stackId));
+  const inStack = Boolean(after) || Boolean(chore?.stackId);
   const [title, setTitle] = useState(chore?.title ?? "");
   const [notes, setNotes] = useState(chore?.notes ?? "");
   const [difficulty, setDifficulty] = useState(chore?.difficulty ?? 2);
@@ -303,7 +417,8 @@ function ChoreForm({ actions, chore, onDone }: { actions: Actions; chore?: Chore
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const body = { title, notes, difficulty, recurrence, ...(recurrence === "weekly" ? { weekday } : {}) };
+    const stack = after === initialAfter ? {} : after ? { stackAfter: after } : chore?.stackId ? { leaveStack: true } : {};
+    const body = { title, notes, difficulty, recurrence, ...(recurrence === "weekly" ? { weekday } : {}), ...(isSub ? {} : { priority, ...stack }) };
     const res = chore ? await actions.call(`/api/chores/${chore.id}`, "PATCH", body) : await actions.call("/api/chores", "POST", body);
     setBusy(false);
     if (res) {
@@ -334,6 +449,38 @@ function ChoreForm({ actions, chore, onDone }: { actions: Actions; chore?: Chore
               ))}
             </div>
           </div>
+          <div>
+            <p className="mb-1 text-xs font-bold uppercase tracking-wide text-orange-900/50">Priority</p>
+            <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Priority">
+              {[...PRIORITIES].reverse().map((p) => (
+                <button
+                  type="button"
+                  key={p.level}
+                  role="radio"
+                  aria-checked={priority === p.level}
+                  onClick={() => setPriority(p.level)}
+                  className={`rounded-xl px-2 py-1.5 text-xs font-bold ${priority === p.level ? "bg-rose-500 text-white" : "bg-rose-50 text-rose-900"}`}
+                >
+                  {p.level === 3 ? "↑ " : p.level === 1 ? "↓ " : ""}{p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="block">
+            <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-orange-900/50">Stack · do after</span>
+            <select className="input py-1.5 text-sm" value={after} onChange={(e) => setAfter(e.target.value)}>
+              <option value="">Not in a stack (do anytime)</option>
+              {afterOptions.map((c) => (
+                <option key={c.id} value={c.id}>After “{c.title}”</option>
+              ))}
+            </select>
+            {inStack && (
+              <span className="mt-1 block text-xs text-orange-900/60">
+                {after && after !== initialAfter ? "Joins that chore's stack and uses its schedule." : "Stacked chores unlock one by one and share one schedule."}
+              </span>
+            )}
+          </label>
+          {!(after && after !== initialAfter) && (
           <div className="grid grid-cols-3 gap-1.5">
             {(["once", "daily", "weekly"] as const).map((r) => (
               <button
@@ -346,7 +493,8 @@ function ChoreForm({ actions, chore, onDone }: { actions: Actions; chore?: Chore
               </button>
             ))}
           </div>
-          {recurrence === "weekly" && (
+          )}
+          {recurrence === "weekly" && !(after && after !== initialAfter) && (
             <div role="radiogroup" aria-label="Day of the week">
               <p className="mb-1 text-xs font-bold uppercase tracking-wide text-orange-900/50">Repeat every</p>
               <div className="grid grid-cols-7 gap-1">
@@ -430,4 +578,141 @@ function useSwipe({ onRight, onLeft }: { onRight: () => void; onLeft: () => void
       },
     },
   };
+}
+
+type HandleProps = {
+  label: string;
+  dragging: boolean;
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void;
+};
+
+function DragHandle({ label, dragging, ...h }: HandleProps) {
+  return (
+    <button
+      type="button"
+      {...h}
+      onClick={(e) => e.stopPropagation()}
+      aria-label={`Reorder ${label}. Drag, or use arrow keys.`}
+      title="Drag to reorder"
+      style={{ touchAction: "none" }}
+      className={`-ml-1 mt-0.5 flex h-7 w-5 shrink-0 select-none items-center justify-center rounded-md text-base leading-none text-orange-900/35 hover:bg-orange-100 hover:text-orange-900/70 ${
+        dragging ? "cursor-grabbing bg-orange-100" : "cursor-grab"
+      }`}
+    >
+      ⠿
+    </button>
+  );
+}
+
+/** Pointer-event drag-and-drop list (mouse, touch and pen) with arrow-key fallback. */
+function SortableList<T extends { key: string }>({
+  items,
+  label,
+  render,
+  onReorder,
+}: {
+  items: T[];
+  label: (item: T) => string;
+  render: (item: T, handle: HandleProps) => React.ReactNode;
+  onReorder: (keys: string[]) => Promise<unknown> | void;
+}) {
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [els] = useState(() => new Map<string, HTMLLIElement>());
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const keys = order ? [...order.filter((k) => byKey.has(k)), ...items.map((i) => i.key).filter((k) => !order.includes(k))] : items.map((i) => i.key);
+
+  async function commit(next: string[]) {
+    const before = items.map((i) => i.key).join();
+    if (next.join() === before) return setOrder(null);
+    setOrder(next);
+    await onReorder(next);
+    setOrder(null);
+  }
+
+  function moveTo(key: string, index: number, base: string[]) {
+    const next = base.filter((k) => k !== key);
+    next.splice(Math.max(0, Math.min(next.length, index)), 0, key);
+    return next;
+  }
+
+  const [drag] = useState(() => ({ keys: null as string[] | null }));
+
+  useEffect(() => {
+    if (!dragKey) return;
+    const move = (e: PointerEvent) => {
+      const current = drag.keys;
+      if (!current) return;
+      e.preventDefault();
+      const scroller = els.get(dragKey)?.closest("[data-scroll-list]");
+      if (scroller) {
+        const r = scroller.getBoundingClientRect();
+        if (e.clientY < r.top + 40) scroller.scrollBy(0, -8);
+        else if (e.clientY > r.bottom - 40) scroller.scrollBy(0, 8);
+      }
+      const target = current.findIndex((k) => {
+        const r = els.get(k)?.getBoundingClientRect();
+        return k !== dragKey && r && e.clientY >= r.top && e.clientY <= r.bottom;
+      });
+      if (target < 0) return;
+      const r = els.get(current[target])!.getBoundingClientRect();
+      const from = current.indexOf(dragKey);
+      // Only swap once the pointer passes the middle of the neighbour, to avoid jitter.
+      if ((target > from && e.clientY < r.top + r.height / 2) || (target < from && e.clientY > r.top + r.height / 2)) return;
+      drag.keys = moveTo(dragKey, target, current);
+      setOrder(drag.keys);
+    };
+    const up = () => {
+      const next = drag.keys;
+      drag.keys = null;
+      setDragKey(null);
+      if (next) void commit(next);
+    };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  });
+
+  const handleFor = (key: string): HandleProps => ({
+    label: label(byKey.get(key)!),
+    dragging: dragKey === key,
+    onPointerDown: (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      drag.keys = keys;
+      setOrder(keys);
+      setDragKey(key);
+    },
+    onKeyDown: (e) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const i = keys.indexOf(key);
+      void commit(moveTo(key, i + (e.key === "ArrowUp" ? -1 : 1), keys));
+    },
+  });
+
+  return (
+    <>
+      {keys.map((k) => (
+        <li
+          key={k}
+          ref={(el) => {
+            if (el) els.set(k, el);
+            else els.delete(k);
+          }}
+          className={`transition-shadow ${dragKey === k ? "relative z-10 scale-[1.02] rounded-2xl shadow-xl ring-2 ring-accent/40" : ""}`}
+        >
+          {render(byKey.get(k)!, handleFor(k))}
+        </li>
+      ))}
+    </>
+  );
 }

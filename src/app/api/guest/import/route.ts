@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import {
   ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
-  SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, normalizeLayout, pointsForDifficulty,
+  SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, normalizeChoreSort, normalizeLayout, pointsForDifficulty,
 } from "@/lib/game";
 import { HttpError, withUser, readJson } from "@/lib/state";
 
@@ -34,6 +34,12 @@ function parseGuest(raw: unknown) {
     ids.set(c.id, crypto.randomUUID());
     (c.parentId ? children : parents).push(c);
   }
+  const stacks = new Map<string, string>();
+  const stackOf = (v: unknown) => {
+    if (typeof v !== "string" || !v || v.length > 64) return null;
+    if (!stacks.has(v)) stacks.set(v, crypto.randomUUID());
+    return stacks.get(v)!;
+  };
   const chore = (c: Obj, parent: { recurrence: string; weekday: number | null } | null) => {
     const difficulty = parent ? 1 : [1, 2, 3, 4].includes(c.difficulty as number) ? (c.difficulty as number) : 2;
     let recurrence = c.recurrence === "daily" || c.recurrence === "weekly" ? (c.recurrence as string) : "once";
@@ -52,6 +58,10 @@ function parseGuest(raw: unknown) {
       completedAt: ts(c.completedAt),
       lastCompletedOn: day(c.lastCompletedOn),
       createdAt: ts(c.createdAt) ?? new Date().toISOString(),
+      priority: !parent && [1, 2, 3].includes(c.priority as number) ? (c.priority as number) : 2,
+      sortOrder: !parent && Number.isFinite(c.sortOrder) ? Math.max(-1e6, Math.min(1e6, c.sortOrder as number)) : null,
+      stackId: parent ? null : stackOf(c.stackId),
+      stackPos: !parent && Number.isInteger(c.stackPos) ? Math.max(0, Math.min(1000, c.stackPos as number)) : null,
     };
   };
   const parentRows = parents.map((c) => chore(c, null));
@@ -104,6 +114,7 @@ function parseGuest(raw: unknown) {
     accessory: wearable("accessory", p.accessory, "none"),
     bowl,
     layout: normalizeLayout(p.layout),
+    choreSort: normalizeChoreSort(p.choreSort),
     lastDecayAt: ts(p.lastDecayAt) ?? new Date().toISOString(),
     lastChoreAt: ts(p.lastChoreAt),
   };
@@ -131,19 +142,21 @@ export const POST = withUser(async (user, request) => {
   const g = parseGuest(body.data);
   const p = g.profile;
   const choreInsert = (rows: typeof g.parentRows) => sql`
-    INSERT INTO chores (id, user_id, parent_id, title, notes, difficulty, points, recurrence, weekday, completed_at, last_completed_on, created_at)
-    SELECT t.id, ${user.id}, t.parent_id, t.title, t.notes, t.difficulty, t.points, t.recurrence, t.weekday, t.completed_at, t.last_completed_on, t.created_at
+    INSERT INTO chores (id, user_id, parent_id, title, notes, difficulty, points, recurrence, weekday, completed_at, last_completed_on, created_at, priority, sort_order, stack_id, stack_pos)
+    SELECT t.id, ${user.id}, t.parent_id, t.title, t.notes, t.difficulty, t.points, t.recurrence, t.weekday, t.completed_at, t.last_completed_on, t.created_at, t.priority, t.sort_order, t.stack_id, t.stack_pos
     FROM unnest(
       ${rows.map((r) => r.id)}::uuid[], ${rows.map((r) => r.parentId)}::uuid[], ${rows.map((r) => r.title)}::text[],
       ${rows.map((r) => r.notes)}::text[], ${rows.map((r) => r.difficulty)}::smallint[], ${rows.map((r) => r.points)}::int[],
       ${rows.map((r) => r.recurrence)}::text[], ${rows.map((r) => r.weekday)}::smallint[], ${rows.map((r) => r.completedAt)}::timestamptz[],
-      ${rows.map((r) => r.lastCompletedOn)}::date[], ${rows.map((r) => r.createdAt)}::timestamptz[]
-    ) AS t(id, parent_id, title, notes, difficulty, points, recurrence, weekday, completed_at, last_completed_on, created_at)`;
+      ${rows.map((r) => r.lastCompletedOn)}::date[], ${rows.map((r) => r.createdAt)}::timestamptz[],
+      ${rows.map((r) => r.priority)}::smallint[], ${rows.map((r) => r.sortOrder)}::float8[], ${rows.map((r) => (r.stackId && r.stackPos !== null ? r.stackId : null))}::uuid[],
+      ${rows.map((r) => (r.stackId && r.stackPos !== null ? r.stackPos : null))}::int[]
+    ) AS t(id, parent_id, title, notes, difficulty, points, recurrence, weekday, completed_at, last_completed_on, created_at, priority, sort_order, stack_id, stack_pos)`;
 
   await sql.transaction([
     sql`
       UPDATE profiles SET cat_name = ${p.catName}, coins = ${p.coins}, health = ${p.health}, happiness = ${p.happiness},
-        fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb,
+        fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb, chore_sort = ${JSON.stringify(p.choreSort)}::jsonb,
         last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt}
       WHERE user_id = ${user.id}`,
     choreInsert(g.parentRows),

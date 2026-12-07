@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { pointsForDifficulty, SUBTASK_POINTS } from "@/lib/game";
-import { HttpError, isUuid, parseSchedule, str, withUser, readJson } from "@/lib/state";
+import { joinStack } from "@/lib/stacks";
+import { HttpError, isUuid, parsePriority, parseSchedule, str, withUser, readJson } from "@/lib/state";
 
 const MAX_CHORES = 300;
 
@@ -28,6 +29,7 @@ export const POST = withUser(async (user, request) => {
   const title = str(body.title, 120, "Title");
   const notes = str(body.notes, 500, "Notes", { required: false });
   const schedule = parseSchedule(body);
+  const priority = body.priority === undefined ? 2 : parsePriority(body.priority);
   const difficulty = Number(body.difficulty);
   if (![1, 2, 3, 4].includes(difficulty)) throw new HttpError(400, "Pick a difficulty.");
   if (count >= MAX_CHORES) throw new HttpError(400, "You have reached the chore limit.");
@@ -47,8 +49,13 @@ export const POST = withUser(async (user, request) => {
   }
 
   const [row] = await sql`
-    INSERT INTO chores (user_id, parent_id, title, notes, difficulty, points, recurrence, weekday)
-    VALUES (${user.id}, ${parentId}, ${title}, ${notes}, ${parentId ? 1 : difficulty}, ${points}, ${rec}, ${weekday})
+    INSERT INTO chores (user_id, parent_id, title, notes, difficulty, points, recurrence, weekday, priority)
+    VALUES (${user.id}, ${parentId}, ${title}, ${notes}, ${parentId ? 1 : difficulty}, ${points}, ${rec}, ${weekday}, ${priority})
     RETURNING id`;
+  if (!parentId && body.stackAfter) {
+    const afterId = str(body.stackAfter, 64, "Stack");
+    if (!isUuid(afterId)) throw new HttpError(400, "Invalid stack.");
+    await joinStack(user.id, String(row.id), afterId);
+  }
   return { createdId: row.id };
 });

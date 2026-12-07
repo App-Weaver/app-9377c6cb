@@ -3,7 +3,7 @@
 import {
   ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
   FIXTURES, SUBTASK_POINTS, TOY_HIT_DAMAGE, TOY_MAX_HEALTH, clamp, clampFixture, decayMeters, normalizeLayout,
-  pointsForDifficulty, toyHitHappiness, type FixtureId, type Pos,
+  pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence,
 } from "./game";
 
@@ -24,6 +24,10 @@ export type GuestChore = {
   completedAt: number | null;
   lastCompletedOn: string | null;
   createdAt: number;
+  priority?: number;
+  sortOrder?: number | null;
+  stackId?: string | null;
+  stackPos?: number | null;
 };
 
 export type GuestData = {
@@ -38,6 +42,7 @@ export type GuestData = {
     accessory: string;
     bowl: string | null;
     layout?: Partial<Record<FixtureId, Pos>>;
+    choreSort?: Partial<Record<ChoreCategory, "priority" | "custom">>;
     lastDecayAt: number;
     lastChoreAt: number | null;
     lastPetAt: number | null;
@@ -169,6 +174,10 @@ export function toAppState(data: GuestData): AppState {
     weekday: c.weekday,
     daysUntilDue: c.recurrence === "weekly" && c.weekday !== null ? (c.weekday - dow(on) + 7) % 7 : null,
     done: isDone(c, on),
+    priority: c.priority ?? 2,
+    sortOrder: c.sortOrder ?? null,
+    stackId: c.stackId ?? null,
+    stackPos: c.stackPos ?? null,
     createdAt: new Date(c.createdAt).toISOString(),
   }));
   return {
@@ -187,6 +196,7 @@ export function toAppState(data: GuestData): AppState {
       lastChoreAt: p.lastChoreAt ? new Date(p.lastChoreAt).toISOString() : null,
       bowl: p.bowl,
       layout: normalizeLayout(p.layout),
+      choreSort: normalizeChoreSort(p.choreSort),
     },
     chores,
     inventory: Object.fromEntries(Object.entries(data.inventory).filter(([, q]) => q > 0)),
@@ -224,6 +234,40 @@ function schedule(body: Record<string, unknown>): { recurrence: Recurrence; week
     return { recurrence: "weekly", weekday };
   }
   return { recurrence: "once", weekday: null };
+}
+
+function priorityOf(v: unknown) {
+  if (v === undefined) return 2;
+  const n = Number(v);
+  if (![1, 2, 3].includes(n)) throw new GuestError(400, "Pick a priority.");
+  return n;
+}
+
+function stackMembers(data: GuestData, stackId: string) {
+  return data.chores.filter((c) => c.stackId === stackId).sort((a, b) => (a.stackPos ?? 0) - (b.stackPos ?? 0));
+}
+
+function dissolveIfSingle(data: GuestData, stackId: string) {
+  const left = stackMembers(data, stackId);
+  if (left.length < 2) for (const c of left) Object.assign(c, { stackId: null, stackPos: null });
+}
+
+function leaveStack(data: GuestData, c: GuestChore) {
+  const old = c.stackId;
+  if (!old) return;
+  Object.assign(c, { stackId: null, stackPos: null });
+  dissolveIfSingle(data, old);
+}
+
+function joinStack(data: GuestData, c: GuestChore, afterId: unknown) {
+  const after = topLevel(data, afterId);
+  if (after.id === c.id) throw new GuestError(400, "A chore can't follow itself.");
+  if (c.stackId && c.stackId !== after.stackId) leaveStack(data, c);
+  if (!after.stackId) Object.assign(after, { stackId: crypto.randomUUID(), stackPos: 0 });
+  const pos = (after.stackPos ?? 0) + 1;
+  for (const m of stackMembers(data, after.stackId!)) if (m.id !== c.id && (m.stackPos ?? 0) >= pos) m.stackPos = (m.stackPos ?? 0) + 1;
+  Object.assign(c, { stackId: after.stackId, stackPos: pos, recurrence: after.recurrence, weekday: after.weekday, sortOrder: after.sortOrder ?? null });
+  for (const s of data.chores) if (s.parentId === c.id) Object.assign(s, { recurrence: after.recurrence, weekday: after.weekday });
 }
 
 function difficultyOf(v: unknown) {
@@ -270,6 +314,11 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
     pattern: /^\/api\/profile$/,
     run: (data, body) => {
       if (body.catName !== undefined) data.profile.catName = str(body.catName, 24, "Cat name");
+      if (body.choreSort !== undefined) {
+        const { category, mode } = (body.choreSort ?? {}) as { category?: ChoreCategory; mode?: string };
+        if (!category || !CHORE_CATEGORIES.includes(category) || (mode !== "priority" && mode !== "custom")) throw new GuestError(400, "Invalid sort.");
+        data.profile.choreSort = { ...data.profile.choreSort, [category]: mode };
+      }
     },
   },
   {
@@ -291,7 +340,9 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       if (data.chores.length >= MAX_CHORES) throw new GuestError(400, "You have reached the chore limit.");
       const parent = body.parentId ? topLevel(data, body.parentId) : null;
       const chore = newChore(parent, title, notes, difficulty, sched);
+      chore.priority = priorityOf(body.priority);
       data.chores.push(chore);
+      if (!parent && body.stackAfter) joinStack(data, chore, body.stackAfter);
       return { createdId: chore.id };
     },
   },
@@ -307,12 +358,15 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
         c.difficulty = difficultyOf(body.difficulty);
         c.points = pointsForDifficulty(c.difficulty);
       }
+      if (body.priority !== undefined) c.priority = priorityOf(body.priority);
       if (body.recurrence !== undefined) {
         const sched = schedule(body);
-        c.recurrence = sched.recurrence;
-        c.weekday = sched.weekday;
-        for (const s of data.chores) if (s.parentId === c.id) Object.assign(s, sched);
+        const group = c.stackId ? stackMembers(data, c.stackId) : [c];
+        const ids = new Set(group.map((g) => g.id));
+        for (const s of data.chores) if (ids.has(s.id) || (s.parentId && ids.has(s.parentId))) Object.assign(s, sched);
       }
+      if (body.leaveStack === true) leaveStack(data, c);
+      else if (body.stackAfter) joinStack(data, c, body.stackAfter);
       return null;
     },
   },
@@ -322,7 +376,9 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
     run: (data, _body, id) => {
       findChore(data, id);
       const gone = new Set([id, ...data.chores.filter((c) => c.parentId === id).map((c) => c.id)]);
+      const stackId = data.chores.find((c) => c.id === id)?.stackId;
       data.chores = data.chores.filter((c) => !gone.has(c.id));
+      if (stackId) dissolveIfSingle(data, stackId);
       for (const comp of data.completions) if (comp.choreId && gone.has(comp.choreId)) comp.choreId = null;
       return null;
     },
@@ -334,6 +390,8 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       const c = findChore(data, id);
       const on = today();
       if (isDone(c, on)) return { earned: 0 };
+      const blocker = c.stackId ? stackMembers(data, c.stackId).find((m) => (m.stackPos ?? 0) < (c.stackPos ?? 0) && !isDone(m, on)) : null;
+      if (blocker) throw new GuestError(409, `Finish “${blocker.title}” first. It comes earlier in this stack.`);
       const now = Date.now();
       c.completedAt = now;
       c.lastCompletedOn = on;
@@ -350,6 +408,9 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
     run: (data, _body, id) => {
       const c = findChore(data, id);
       if (!isDone(c)) return null;
+      if (c.stackId && stackMembers(data, c.stackId).some((m) => (m.stackPos ?? 0) > (c.stackPos ?? 0) && isDone(m))) {
+        throw new GuestError(409, "Undo the later chores in this stack first.");
+      }
       c.completedAt = null;
       c.lastCompletedOn = null;
       for (let i = data.completions.length - 1; i >= 0; i--) {
@@ -359,6 +420,29 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
         }
       }
       data.profile.coins = Math.max(0, data.profile.coins - c.points);
+      return null;
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/chores\/reorder$/,
+    run: (data, body) => {
+      const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string").slice(0, 300) : [];
+      if (ids.length === 0) throw new GuestError(400, "Invalid order.");
+      if (body.stackId !== undefined) {
+        ids.forEach((id, i) => {
+          const c = data.chores.find((x) => x.id === id && x.stackId === body.stackId);
+          if (c) c.stackPos = i;
+        });
+        return null;
+      }
+      const category = body.category as ChoreCategory;
+      if (!CHORE_CATEGORIES.includes(category)) throw new GuestError(400, "Invalid list.");
+      ids.forEach((id, i) => {
+        const c = data.chores.find((x) => x.id === id && x.parentId === null);
+        if (c) c.sortOrder = i + 1;
+      });
+      data.profile.choreSort = { ...data.profile.choreSort, [category]: "custom" };
       return null;
     },
   },

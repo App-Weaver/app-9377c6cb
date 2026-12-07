@@ -9,6 +9,26 @@ export const DIFFICULTIES = [
 
 export const SUBTASK_POINTS = 2;
 
+export const PRIORITIES = [
+  { level: 1, label: "Low" },
+  { level: 2, label: "Normal" },
+  { level: 3, label: "High" },
+] as const;
+
+export type ChoreCategory = "daily" | "weekly" | "once";
+export const CHORE_CATEGORIES: ChoreCategory[] = ["daily", "weekly", "once"];
+/** Per list section: sorted by priority (default) or in the user's drag-and-drop order. */
+export type ChoreSort = Record<ChoreCategory, "priority" | "custom">;
+
+export function normalizeChoreSort(raw: unknown): ChoreSort {
+  const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return {
+    daily: src.daily === "custom" ? "custom" : "priority",
+    weekly: src.weekly === "custom" ? "custom" : "priority",
+    once: src.once === "custom" ? "custom" : "priority",
+  };
+}
+
 export type Recurrence = "once" | "daily" | "weekly";
 
 /** Indexed like JavaScript's Date#getDay() and Postgres EXTRACT(DOW): 0 = Sunday. */
@@ -173,6 +193,13 @@ export type Chore = {
   weekday: number | null;
   /** Weekly chores: days until the chosen day comes around (0 = today). */
   daysUntilDue: number | null;
+  /** 1 = low, 2 = normal, 3 = high. */
+  priority: number;
+  /** Position in the user's custom order for its section (null until they reorder). */
+  sortOrder: number | null;
+  /** Chores sharing a stackId must be done in stackPos order. */
+  stackId: string | null;
+  stackPos: number | null;
   done: boolean;
   createdAt: string;
 };
@@ -191,6 +218,7 @@ export type Profile = {
   lastChoreAt: string | null;
   bowl: string | null;
   layout: Layout;
+  choreSort: ChoreSort;
 };
 
 export type HabitatToy = { id: string; itemId: string; health: number };
