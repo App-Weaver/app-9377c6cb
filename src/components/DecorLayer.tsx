@@ -2,6 +2,7 @@
 
 import { useState, type RefObject } from "react";
 import { DECORATIONS, DECOR_SCALE_MAX, DECOR_SCALE_MIN, clampDecorScale, type HabitatDecor } from "@/lib/game";
+import DecorIcon from "./DecorIcon";
 import Draggable from "./Draggable";
 import type { Actions } from "./PurrApp";
 
@@ -38,7 +39,7 @@ export default function DecorLayer({ decor, sceneRef, actions }: { decor: Habita
             onScale={(scale) => resize(d.id, scale)}
             className={`z-[4] p-1 leading-none drop-shadow-md ${selected === d.id ? "z-[25] rounded-xl ring-2 ring-plum/70" : ""}`}
           >
-            <span aria-hidden className="block" style={{ fontSize: `calc(${item.px}px * var(--s, 1))` }}>{item.emoji}</span>
+            <DecorIcon item={item} size={`calc(${item.px}px * var(--s, 1))`} />
             {selected === d.id && (
               <span
                 data-no-drag

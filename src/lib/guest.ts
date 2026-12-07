@@ -1,7 +1,7 @@
 // Guest mode: the whole game runs in the browser and is saved in localStorage.
 // It mirrors the server Route Handlers so the UI can stay the same.
 import {
-  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale,
+  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale, canBuyNow,
   FIXTURES, SUBTASK_POINTS, TOY_HIT_DAMAGE, TOY_MAX_HEALTH, clamp, clampFixture, decayMeters, normalizeLayout,
   pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence,
@@ -457,7 +457,9 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
         p.coins -= price;
       };
       const consumable = CONSUMABLES.find((c) => c.id === itemId);
+      const SEASON_OVER = "Christmas items were only available until December 31.";
       if (consumable) {
+        if (!canBuyNow(consumable)) throw new GuestError(400, SEASON_OVER);
         pay(consumable.price);
         data.inventory[itemId] = (data.inventory[itemId] ?? 0) + 1;
         return { purchased: itemId };
@@ -466,6 +468,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       if (kind === "decor") {
         const deco = DECORATIONS.find((d) => d.id === id);
         if (!deco) throw new GuestError(404, "Item not found.");
+        if (!canBuyNow(deco)) throw new GuestError(400, SEASON_OVER);
         pay(deco.price);
         const placed = data.decor.filter((d) => d.placed).length < MAX_PLACED_DECOR;
         data.decor.push({ id: crypto.randomUUID(), itemId: id, x: Math.round(15 + Math.random() * 70), y: Math.round(12 + Math.random() * 14), scale: 1, placed, createdAt: Date.now() });
@@ -474,6 +477,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       const cosmetic = kind === "coat" ? COATS.find((c) => c.id === id) : kind === "accessory" ? ACCESSORIES.find((a) => a.id === id) : undefined;
       if (!cosmetic) throw new GuestError(404, "Item not found.");
       if (cosmetic.price === 0) throw new GuestError(400, "That item is already free.");
+      if (!canBuyNow(cosmetic)) throw new GuestError(400, SEASON_OVER);
       if (data.owned.includes(itemId)) throw new GuestError(400, "You already own this.");
       pay(cosmetic.price);
       data.owned.push(itemId);

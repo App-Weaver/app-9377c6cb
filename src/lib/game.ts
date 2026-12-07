@@ -38,6 +38,19 @@ export function pointsForDifficulty(level: number) {
   return DIFFICULTIES.find((d) => d.level === level)?.points ?? 10;
 }
 
+/** Seasonal store items can only be bought while their season is open; owned ones stay forever. */
+export type Season = "christmas";
+
+/** The Christmas shop is open through December 31 in every time zone (UTC+14 to UTC-12). */
+export function isSeasonOpen(season: Season, now: Date = new Date()) {
+  if (season !== "christmas") return false;
+  const y = now.getUTCFullYear();
+  const t = now.getTime();
+  return t >= Date.UTC(y, 10, 30, 10) || t < Date.UTC(y, 0, 1, 12);
+}
+
+export const canBuyNow = (item: { season?: Season }, now?: Date) => !item.season || isSeasonOpen(item.season, now);
+
 export type ConsumableEffect = { fullness?: number; happiness?: number; health?: number };
 
 export type Consumable = {
@@ -48,6 +61,7 @@ export type Consumable = {
   price: number;
   description: string;
   effect: ConsumableEffect;
+  season?: Season;
 };
 
 export const CONSUMABLES: Consumable[] = [
@@ -57,11 +71,15 @@ export const CONSUMABLES: Consumable[] = [
   { id: "yarn", kind: "toy", name: "Yarn Ball", emoji: "🧶", price: 15, description: "Classic batting fun.", effect: { happiness: 12 } },
   { id: "feather", kind: "toy", name: "Feather Wand", emoji: "🪶", price: 30, description: "Pounce! Pounce! Pounce!", effect: { happiness: 25 } },
   { id: "mouse", kind: "toy", name: "Catnip Mouse", emoji: "🐭", price: 45, description: "Pure zoomies in toy form.", effect: { happiness: 40 } },
+  { id: "jinglebell", kind: "toy", name: "Jingle Ball", emoji: "🔔", price: 25, description: "Jingles with every bat.", effect: { happiness: 20 }, season: "christmas" },
+  { id: "gingerbread", kind: "toy", name: "Gingerbread Chew", emoji: "🍪", price: 35, description: "A crunchy, festive chew toy.", effect: { happiness: 30 }, season: "christmas" },
+  { id: "reindeer", kind: "toy", name: "Reindeer Plush", emoji: "🦌", price: 50, description: "Soft antlers, perfect for kicking.", effect: { happiness: 45 }, season: "christmas" },
+  { id: "giftbox", kind: "toy", name: "Surprise Gift Box", emoji: "🎁", price: 60, description: "Crinkly paper and a catnip surprise.", effect: { happiness: 55 }, season: "christmas" },
   { id: "vitamins", kind: "care", name: "Vitamin Treats", emoji: "💊", price: 40, description: "Keeps your cat healthy.", effect: { health: 25 } },
   { id: "brush", kind: "care", name: "Grooming Session", emoji: "🪮", price: 35, description: "Shiny coat, happy cat.", effect: { health: 10, happiness: 15 } },
 ];
 
-export type Coat = { id: string; name: string; price: number; body: string; dark: string; belly: string; stripes: boolean };
+export type Coat = { id: string; name: string; price: number; body: string; dark: string; belly: string; stripes: boolean; season?: Season };
 
 export const COATS: Coat[] = [
   { id: "ginger", name: "Ginger Tabby", price: 0, body: "#f4a259", dark: "#d9822b", belly: "#fde6c8", stripes: true },
@@ -72,7 +90,7 @@ export const COATS: Coat[] = [
   { id: "calico", name: "Calico", price: 150, body: "#fbf3e3", dark: "#e07a3a", belly: "#ffffff", stripes: false },
 ];
 
-export type Accessory = { id: string; name: string; price: number; emoji: string };
+export type Accessory = { id: string; name: string; price: number; emoji: string; season?: Season };
 
 export const ACCESSORIES: Accessory[] = [
   { id: "none", name: "No accessory", price: 0, emoji: "✨" },
@@ -81,9 +99,20 @@ export const ACCESSORIES: Accessory[] = [
   { id: "bandana", name: "Blue Bandana", price: 60, emoji: "🧣" },
   { id: "wizard", name: "Wizard Hat", price: 100, emoji: "🧙" },
   { id: "crown", name: "Royal Crown", price: 200, emoji: "👑" },
+  { id: "santa", name: "Santa Hat", price: 70, emoji: "🎅", season: "christmas" },
+  { id: "antlers", name: "Reindeer Antlers", price: 80, emoji: "🦌", season: "christmas" },
+  { id: "elf", name: "Elf Hat", price: 90, emoji: "🧝", season: "christmas" },
+  { id: "xmasscarf", name: "Holiday Scarf", price: 60, emoji: "🧣", season: "christmas" },
 ];
 
-export type Decoration = { id: string; name: string; emoji: string; price: number; description: string; /** Height in px at scale 1, sized relative to the 150px-wide cat. */ px: number };
+export type Decoration = {
+  id: string; name: string; emoji: string; price: number; description: string;
+  /** Height in px at scale 1, sized relative to the 150px-wide cat. */
+  px: number;
+  /** Drawn growing out of a flower pot. */
+  pot?: boolean;
+  season?: Season;
+};
 
 export const DECORATIONS: Decoration[] = [
   { id: "candle", name: "Cozy Candle", emoji: "🕯️", price: 20, description: "A warm little glow.", px: 40 },
@@ -92,9 +121,16 @@ export const DECORATIONS: Decoration[] = [
   { id: "lantern", name: "Paper Lantern", emoji: "🏮", price: 45, description: "Hang it high or low.", px: 64 },
   { id: "painting", name: "Framed Painting", emoji: "🖼️", price: 50, description: "Very sophisticated wall art.", px: 96 },
   { id: "fish", name: "Fish Friend", emoji: "🐠", price: 60, description: "Mesmerizing to watch.", px: 56 },
-  { id: "tree", name: "Little Tree", emoji: "🎄", price: 80, description: "Perfect for climbing dreams.", px: 175 },
   { id: "disco", name: "Disco Ball", emoji: "🪩", price: 90, description: "Sparkly zoomie fuel.", px: 60 },
+  { id: "ficus", name: "Potted Ficus", emoji: "🌳", price: 70, description: "A leafy indoor tree in a clay pot.", px: 165, pot: true },
+  { id: "palm", name: "Potted Palm", emoji: "🌴", price: 95, description: "A tall, breezy palm in a clay pot.", px: 200, pot: true },
   { id: "couch", name: "Comfy Couch", emoji: "🛋️", price: 120, description: "A nap spot deluxe.", px: 200 },
+  { id: "tree", name: "Little Tree", emoji: "🎄", price: 80, description: "Perfect for climbing dreams.", px: 175, season: "christmas" },
+  { id: "snowman", name: "Snowman", emoji: "⛄", price: 55, description: "A frosty friend who never melts.", px: 120, season: "christmas" },
+  { id: "stocking", name: "Christmas Stocking", emoji: "🧦", price: 30, description: "Hang it up for treats.", px: 70, season: "christmas" },
+  { id: "santafig", name: "Santa Figure", emoji: "🎅", price: 75, description: "Ho ho ho! A jolly visitor.", px: 110, season: "christmas" },
+  { id: "snowflake", name: "Giant Snowflake", emoji: "❄️", price: 40, description: "Sparkly wall decoration.", px: 70, season: "christmas" },
+  { id: "sled", name: "Wooden Sled", emoji: "🛷", price: 65, description: "Ready for a snowy ride.", px: 120, season: "christmas" },
 ];
 
 export const MAX_PLACED_DECOR = 12;

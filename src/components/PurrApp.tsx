@@ -9,6 +9,7 @@ import { clearGuestData, GUEST_INTENT_KEY, readGuestData } from "@/lib/guest";
 import { api, setGuestMode } from "./api";
 import ChoreList from "./ChoreList";
 import ChatPanel from "./ChatPanel";
+import { dismissChristmasBanner, useChristmas } from "./christmas";
 import Habitat, { type HabitatEvent, type HabitatHandle } from "./Habitat";
 import Store from "./Store";
 
@@ -51,6 +52,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [ai, setAi] = useState<AiStatus>(guest ? GUEST_AI_STATUS : { state: "ok" });
   const [guestNoticeHidden, setGuestNoticeHidden] = useState(false);
+  const christmas = useChristmas();
   const [notifyOn, setNotifyOn] = useState(false);
   const [dismissedReminder, setDismissedReminder] = useState(false);
   const toastId = useRef(0);
@@ -177,6 +179,23 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
+      {christmas.showBanner && (
+        <div className="flex shrink-0 items-center gap-2 bg-gradient-to-r from-red-600 to-emerald-700 px-4 py-2 text-sm font-semibold text-white">
+          <span aria-hidden>🎄</span>
+          <span className="flex-1">Christmas items are in the store for a limited time, only until Dec 31!</span>
+          <button
+            onClick={() => {
+              setTab("store");
+              setRightTab("store");
+            }}
+            className="rounded-full bg-white/20 px-3 py-1 font-bold hover:bg-white/30"
+          >
+            Shop now
+          </button>
+          <button onClick={dismissChristmasBanner} className="font-bold text-white/70 hover:text-white" aria-label="Dismiss Christmas banner">✕</button>
+        </div>
+      )}
+
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-orange-100 bg-white/80 px-4 py-2.5 backdrop-blur">
         <div className="flex items-center gap-2">
           <span className="text-lg font-black text-accent-dark">🐾 Purrductive</span>

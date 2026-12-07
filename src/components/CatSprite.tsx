@@ -183,6 +183,35 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
                 <circle cx="84" cy="28" r="3" fill="#ef4444" />
               </g>
             )}
+            {acc === "santa" && (
+              <g>
+                <path d="M58 36 Q 70 -6 116 0 Q 104 16 110 36 Z" fill="#dc2626" />
+                <ellipse cx="84" cy="36" rx="31" ry="7" fill="#fff" />
+                <circle cx="117" cy="2" r="7" fill="#fff" />
+              </g>
+            )}
+            {acc === "elf" && (
+              <g>
+                <path d="M60 36 Q 66 2 38 -12 Q 92 0 108 36 Z" fill="#16a34a" />
+                <path d="M54 32 H114 V40 H54 Z" fill="#dc2626" />
+                <path d="M54 32 H62 V40 H54 Z M70 32 H78 V40 H70 Z M86 32 H94 V40 H86 Z M102 32 H110 V40 H102 Z" fill="#fff" />
+                <circle cx="38" cy="-12" r="5" fill="#facc15" stroke="#ca8a04" strokeWidth="1.5" />
+              </g>
+            )}
+            {acc === "antlers" && (
+              <g stroke="#92400e" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M66 32 L 56 4 M60 16 L 46 10 M57 8 L 62 -6" />
+                <path d="M102 32 L 112 4 M108 16 L 122 10 M111 8 L 106 -6" />
+              </g>
+            )}
+            {acc === "xmasscarf" && (
+              <g>
+                <path d="M54 94 q 30 16 60 0" stroke="#dc2626" strokeWidth="11" fill="none" strokeLinecap="round" />
+                <path d="M54 94 q 30 16 60 0" stroke="#16a34a" strokeWidth="11" fill="none" strokeDasharray="5 9" />
+                <rect x="94" y="98" width="13" height="30" rx="3" fill="#dc2626" transform="rotate(-8 100 98)" />
+                <path d="M94 110 h13 M94 120 h13" stroke="#16a34a" strokeWidth="4" transform="rotate(-8 100 98)" />
+              </g>
+            )}
             {(acc === "bell" || acc === "bandana") && acc === "bell" && (
               <g>
                 <path d="M56 96 q 28 12 56 0" stroke="#dc2626" strokeWidth="6" fill="none" strokeLinecap="round" />

@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, type AppState } from "@/lib/game";
+import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, type Accessory, type AppState, type Consumable, type Decoration } from "@/lib/game";
+import { useChristmas } from "./christmas";
+import DecorIcon from "./DecorIcon";
 import CatSprite from "./CatSprite";
 import type { Actions } from "./PurrApp";
 
 export default function Store({ state, actions }: { state: AppState; actions: Actions }) {
   const [busy, setBusy] = useState<string | null>(null);
   const coins = state.profile.coins;
+  const christmas = useChristmas();
   const owns = (id: string) => FREE_COSMETICS.includes(id) || state.owned.includes(id);
 
   async function buy(itemId: string, name: string) {
@@ -36,28 +39,34 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
         <p className="max-w-[55%] text-right text-sm text-orange-900/70">Complete chores to earn more coins. Items go to your habitat inventory.</p>
       </div>
 
+      {christmas.open && (
+        <section id="christmas-shop" className="rounded-3xl bg-gradient-to-br from-red-50 via-white to-emerald-50 p-3 ring-2 ring-red-200">
+          <h2 className="text-base font-black text-red-700">🎄 Christmas</h2>
+          <p className="mb-3 text-xs font-semibold text-emerald-800">
+            Limited time: these items are redeemable until Dec 31. Anything you buy is yours to keep.
+          </p>
+          <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-red-900/60">🎁 Decorations</h3>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {DECORATIONS.filter((d) => d.season === "christmas").map((d) => decorCard(d))}
+          </div>
+          <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-red-900/60">🔔 Toys</h3>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {CONSUMABLES.filter((c) => c.season === "christmas").map((c) => consumableCard(c))}
+          </div>
+          <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-red-900/60">🎅 Accessories</h3>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {ACCESSORIES.filter((a) => a.season === "christmas").map((a) => accessoryCard(a))}
+          </div>
+        </section>
+      )}
+
       {(["food", "toy", "care"] as const).map((kind) => (
         <section key={kind}>
           <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">
             {kind === "food" ? "🍽️ Food" : kind === "toy" ? "🧸 Toys" : "💖 Care"}
           </h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {CONSUMABLES.filter((c) => c.kind === kind).map((c) => (
-              <div key={c.id} className="card flex flex-col p-3">
-                <div className="text-3xl">{c.emoji}</div>
-                <p className="mt-1 font-extrabold leading-tight">{c.name}</p>
-                <p className="text-xs text-orange-900/60">{c.description}</p>
-                <p className="mt-1 text-xs font-semibold text-emerald-700">
-                  {[c.effect.fullness && `+${c.effect.fullness} hunger`, c.effect.happiness && `+${c.effect.happiness} happy`, c.effect.health && `+${c.effect.health} health`].filter(Boolean).join(" · ")}
-                </p>
-                <div className="mt-auto flex items-center justify-between pt-2">
-                  <span className="text-xs text-orange-900/50">Owned: {state.inventory[c.id] ?? 0}</span>
-                  <button className="btn-primary px-3 py-1.5" disabled={coins < c.price || busy === c.id} onClick={() => buy(c.id, c.name)}>
-                    🪙 {c.price}
-                  </button>
-                </div>
-              </div>
-            ))}
+            {CONSUMABLES.filter((c) => c.kind === kind && !c.season).map((c) => consumableCard(c))}
           </div>
         </section>
       ))}
@@ -66,23 +75,7 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
         <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🪴 Decorations</h2>
         <p className="-mt-1 mb-2 text-xs text-orange-900/60">Placed straight into the habitat. Drag them wherever you like.</p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-          {DECORATIONS.map((d) => {
-            const id = `decor:${d.id}`;
-            const count = state.decor.filter((x) => x.itemId === d.id).length;
-            return (
-              <div key={d.id} className="card flex flex-col p-3">
-                <div className="text-3xl">{d.emoji}</div>
-                <p className="mt-1 font-extrabold leading-tight">{d.name}</p>
-                <p className="text-xs text-orange-900/60">{d.description}</p>
-                <div className="mt-auto flex items-center justify-between pt-2">
-                  <span className="text-xs text-orange-900/50">Owned: {count}</span>
-                  <button className="btn-primary px-3 py-1.5" disabled={coins < d.price || busy === id} onClick={() => buy(id, d.name)}>
-                    🪙 {d.price}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+          {DECORATIONS.filter((d) => !d.season).map((d) => decorCard(d))}
         </div>
       </section>
 
@@ -106,21 +99,61 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
       <section className="pb-4">
         <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-orange-900/60">🎀 Accessories</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-          {ACCESSORIES.map((a) => {
-            const id = `accessory:${a.id}`;
-            const equipped = state.profile.accessory === a.id;
-            return (
-              <div key={a.id} className={`card flex flex-col items-center p-3 ${equipped ? "ring-2 ring-plum" : ""}`}>
-                <CatSprite coat={state.profile.coat} accessory={a.id} pose="sit" mood="content" size={96} />
-                <p className="mt-1 text-center font-extrabold leading-tight">{a.emoji} {a.name}</p>
-                <CosmeticButton id={id} price={a.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, a.name)} onEquip={() => equip(id)} />
-              </div>
-            );
-          })}
+          {/* Out of season, owned holiday accessories stay here so they can still be worn. */}
+          {ACCESSORIES.filter((a) => !a.season || (!christmas.open && owns(`accessory:${a.id}`))).map((a) => accessoryCard(a))}
         </div>
       </section>
     </div>
   );
+
+  function consumableCard(c: Consumable) {
+    return (
+      <div key={c.id} className="card flex flex-col p-3">
+        <div className="text-3xl">{c.emoji}</div>
+        <p className="mt-1 font-extrabold leading-tight">{c.name}</p>
+        <p className="text-xs text-orange-900/60">{c.description}</p>
+        <p className="mt-1 text-xs font-semibold text-emerald-700">
+          {[c.effect.fullness && `+${c.effect.fullness} hunger`, c.effect.happiness && `+${c.effect.happiness} happy`, c.effect.health && `+${c.effect.health} health`].filter(Boolean).join(" · ")}
+        </p>
+        <div className="mt-auto flex items-center justify-between pt-2">
+          <span className="text-xs text-orange-900/50">Owned: {state.inventory[c.id] ?? 0}</span>
+          <button className="btn-primary px-3 py-1.5" disabled={coins < c.price || busy === c.id} onClick={() => buy(c.id, c.name)}>
+            🪙 {c.price}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  function decorCard(d: Decoration) {
+    const id = `decor:${d.id}`;
+    const count = state.decor.filter((x) => x.itemId === d.id).length;
+    return (
+      <div key={d.id} className="card flex flex-col p-3">
+        <div className="flex h-12 items-end"><DecorIcon item={d} size={d.pot ? "3rem" : "1.875rem"} /></div>
+        <p className="mt-1 font-extrabold leading-tight">{d.name}</p>
+        <p className="text-xs text-orange-900/60">{d.description}</p>
+        <div className="mt-auto flex items-center justify-between pt-2">
+          <span className="text-xs text-orange-900/50">Owned: {count}</span>
+          <button className="btn-primary px-3 py-1.5" disabled={coins < d.price || busy === id} onClick={() => buy(id, d.name)}>
+            🪙 {d.price}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  function accessoryCard(a: Accessory) {
+    const id = `accessory:${a.id}`;
+    const equipped = state.profile.accessory === a.id;
+    return (
+      <div key={a.id} className={`card flex flex-col items-center p-3 ${equipped ? "ring-2 ring-plum" : ""}`}>
+        <CatSprite coat={state.profile.coat} accessory={a.id} pose="sit" mood="content" size={96} />
+        <p className="mt-1 text-center font-extrabold leading-tight">{a.emoji} {a.name}</p>
+        <CosmeticButton id={id} price={a.price} owned={owns(id)} equipped={equipped} coins={coins} busy={busy === id} onBuy={() => buy(id, a.name)} onEquip={() => equip(id)} />
+      </div>
+    );
+  }
 }
 
 function CosmeticButton(p: { id: string; price: number; owned: boolean; equipped: boolean; coins: number; busy: boolean; onBuy: () => void; onEquip: () => void }) {

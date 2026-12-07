@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
-import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, MAX_PLACED_DECOR } from "@/lib/game";
+import { ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, MAX_PLACED_DECOR, canBuyNow } from "@/lib/game";
 import { HttpError, str, withUser, readJson } from "@/lib/state";
+
+const SEASON_OVER = "Christmas items were only available until December 31.";
 
 export const POST = withUser(async (user, request) => {
   const body = await readJson(request);
@@ -9,6 +11,7 @@ export const POST = withUser(async (user, request) => {
 
   const consumable = CONSUMABLES.find((c) => c.id === itemId);
   if (consumable) {
+    if (!canBuyNow(consumable)) throw new HttpError(400, SEASON_OVER);
     const rows = await sql`
       WITH paid AS (
         UPDATE profiles SET coins = coins - ${consumable.price}
@@ -28,6 +31,7 @@ export const POST = withUser(async (user, request) => {
   if (kind === "decor") {
     const deco = DECORATIONS.find((d) => d.id === id);
     if (!deco) throw new HttpError(404, "Item not found.");
+    if (!canBuyNow(deco)) throw new HttpError(400, SEASON_OVER);
     const x = Math.round(15 + Math.random() * 70);
     const y = Math.round(12 + Math.random() * 14);
     const rows = await sql`
@@ -48,6 +52,7 @@ export const POST = withUser(async (user, request) => {
     kind === "coat" ? COATS.find((c) => c.id === id) : kind === "accessory" ? ACCESSORIES.find((a) => a.id === id) : undefined;
   if (!cosmetic) throw new HttpError(404, "Item not found.");
   if (cosmetic.price === 0) throw new HttpError(400, "That item is already free.");
+  if (!canBuyNow(cosmetic)) throw new HttpError(400, SEASON_OVER);
 
   const [owned] = await sql`SELECT 1 FROM owned_cosmetics WHERE user_id = ${user.id} AND item_id = ${itemId}`;
   if (owned) throw new HttpError(400, "You already own this.");
