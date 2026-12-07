@@ -1,0 +1,173 @@
+import { ACCESSORIES, COATS } from "@/lib/game";
+
+export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom";
+
+type Props = {
+  coat: string;
+  accessory: string;
+  pose: CatPose;
+  mood: "thriving" | "content" | "hungry" | "sad" | "sick";
+  size?: number;
+};
+
+export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: Props) {
+  const c = COATS.find((x) => x.id === coat) ?? COATS[0];
+  const acc = ACCESSORIES.find((a) => a.id === accessory)?.id ?? "none";
+  const eyesClosed = pose === "sleep" || pose === "purr" || pose === "eat";
+  const sad = mood === "sad" || mood === "sick" || mood === "hungry";
+  const lying = pose === "sleep";
+  const sitting = pose === "sit" || pose === "groom" || pose === "eat" || pose === "purr";
+
+  return (
+    <svg
+      viewBox="0 0 200 160"
+      width={size}
+      height={size * 0.8}
+      className={`pose-${pose} overflow-visible`}
+      aria-hidden="true"
+    >
+      <ellipse cx="100" cy="150" rx={lying ? 62 : 52} ry="7" fill="#000" opacity="0.12" />
+      <g className="cat-spin">
+        <g className="cat-body-bob">
+          {/* tail */}
+          <path
+            className="cat-tail"
+            d={lying ? "M150 128 C 175 130, 185 120, 178 106" : "M146 112 C 172 104, 180 80, 168 62"}
+            stroke={c.dark}
+            strokeWidth="11"
+            fill="none"
+            strokeLinecap="round"
+          />
+          {/* back legs */}
+          {!lying && (
+            <>
+              <rect className="leg-b" x="128" y={sitting ? 122 : 116} width="13" height={sitting ? 24 : 32} rx="6" fill={c.dark} />
+              <rect className="leg-a" x="140" y={sitting ? 122 : 116} width="13" height={sitting ? 24 : 32} rx="6" fill={c.body} />
+            </>
+          )}
+          {/* body */}
+          <ellipse
+            cx={sitting ? 122 : 112}
+            cy={lying ? 128 : sitting ? 116 : 112}
+            rx={lying ? 52 : sitting ? 34 : 44}
+            ry={lying ? 20 : sitting ? 32 : 25}
+            fill={c.body}
+          />
+          <ellipse
+            cx={sitting ? 112 : 104}
+            cy={lying ? 136 : sitting ? 124 : 122}
+            rx={lying ? 30 : 22}
+            ry={lying ? 8 : 13}
+            fill={c.belly}
+          />
+          {c.stripes && (
+            <g stroke={c.dark} strokeWidth="5" strokeLinecap="round" opacity="0.8">
+              <path d={`M112 ${lying ? 110 : 90} q 4 8 0 16`} fill="none" />
+              <path d={`M126 ${lying ? 110 : 90} q 4 8 0 16`} fill="none" />
+              <path d={`M140 ${lying ? 112 : 94} q 3 7 0 13`} fill="none" />
+            </g>
+          )}
+          {c.id === "calico" && (
+            <g>
+              <ellipse cx="128" cy={lying ? 120 : 100} rx="14" ry="10" fill="#e07a3a" />
+              <ellipse cx="104" cy={lying ? 118 : 104} rx="10" ry="8" fill="#3a3a46" />
+            </g>
+          )}
+          {/* front legs */}
+          {!lying && (
+            <>
+              <rect className="leg-a" x="80" y="116" width="13" height="32" rx="6" fill={c.dark} />
+              <rect className="leg-b" x="94" y="116" width="13" height="32" rx="6" fill={c.body} />
+            </>
+          )}
+          {acc === "bandana" && <path d="M58 92 L 96 92 L 78 112 Z" fill="#3b82f6" />}
+          {/* head */}
+          <g className="cat-head" transform={lying ? "translate(-6 28)" : undefined}>
+            <path d="M48 52 L 54 20 L 72 42 Z" fill={c.id === "siamese" ? c.dark : c.body} />
+            <path d="M104 42 L 116 18 L 120 52 Z" fill={c.id === "siamese" ? c.dark : c.body} />
+            <path d="M54 46 L 57 30 L 66 42 Z" fill="#f9a8b8" />
+            <path d="M108 42 L 115 28 L 116 48 Z" fill="#f9a8b8" />
+            <ellipse cx="84" cy="66" rx="40" ry="34" fill={c.body} />
+            {c.id === "siamese" && <ellipse cx="84" cy="76" rx="22" ry="18" fill={c.dark} opacity="0.85" />}
+            {c.id === "calico" && <ellipse cx="104" cy="54" rx="14" ry="12" fill="#e07a3a" />}
+            {c.stripes && (
+              <g stroke={c.dark} strokeWidth="4" strokeLinecap="round">
+                <path d="M84 34 v10" />
+                <path d="M74 36 v8" />
+                <path d="M94 36 v8" />
+              </g>
+            )}
+            {/* eyes */}
+            {eyesClosed ? (
+              <g stroke="#2b2222" strokeWidth="3" fill="none" strokeLinecap="round">
+                <path d="M62 66 q 7 6 14 0" />
+                <path d="M92 66 q 7 6 14 0" />
+              </g>
+            ) : (
+              <g className="blink">
+                <ellipse cx="69" cy="64" rx="6.5" ry="8" fill="#2b2222" />
+                <ellipse cx="99" cy="64" rx="6.5" ry="8" fill="#2b2222" />
+                <circle cx="71" cy="61" r="2.2" fill="#fff" />
+                <circle cx="101" cy="61" r="2.2" fill="#fff" />
+              </g>
+            )}
+            {sad && !eyesClosed && (
+              <g stroke="#2b2222" strokeWidth="2.5" strokeLinecap="round">
+                <path d="M60 52 l 14 4" />
+                <path d="M108 52 l -14 4" />
+              </g>
+            )}
+            {/* nose & mouth */}
+            <path d="M80 76 h8 l -4 5 z" fill="#f4728a" />
+            <path
+              d={sad ? "M76 88 q 8 -5 16 0" : "M84 81 q -4 6 -9 3 M84 81 q 4 6 9 3"}
+              stroke="#2b2222"
+              strokeWidth="2.2"
+              fill="none"
+              strokeLinecap="round"
+            />
+            {(pose === "purr" || mood === "thriving") && (
+              <g fill="#f9a8b8" opacity="0.7">
+                <ellipse cx="60" cy="78" rx="6" ry="3.5" />
+                <ellipse cx="108" cy="78" rx="6" ry="3.5" />
+              </g>
+            )}
+            {/* whiskers */}
+            <g stroke="#2b2222" strokeWidth="1.4" opacity="0.6" strokeLinecap="round">
+              <path d="M58 78 l -20 -3" />
+              <path d="M58 82 l -20 3" />
+              <path d="M110 78 l 20 -3" />
+              <path d="M110 82 l 20 3" />
+            </g>
+            {acc === "bow" && (
+              <g transform="translate(104 28)">
+                <path d="M0 0 l -12 -8 v16 z M0 0 l 12 -8 v16 z" fill="#e11d48" />
+                <circle r="4" fill="#be123c" />
+              </g>
+            )}
+            {acc === "wizard" && (
+              <g>
+                <path d="M60 36 L 86 -18 L 108 36 Z" fill="#4c1d95" />
+                <ellipse cx="84" cy="36" rx="32" ry="6" fill="#5b21b6" />
+                <circle cx="80" cy="12" r="3" fill="#fde047" />
+                <circle cx="92" cy="24" r="2" fill="#fde047" />
+              </g>
+            )}
+            {acc === "crown" && (
+              <g>
+                <path d="M62 34 L 66 12 L 76 26 L 84 8 L 92 26 L 102 12 L 106 34 Z" fill="#facc15" stroke="#ca8a04" strokeWidth="2" />
+                <circle cx="84" cy="28" r="3" fill="#ef4444" />
+              </g>
+            )}
+            {(acc === "bell" || acc === "bandana") && acc === "bell" && (
+              <g>
+                <path d="M56 96 q 28 12 56 0" stroke="#dc2626" strokeWidth="6" fill="none" strokeLinecap="round" />
+                <circle cx="84" cy="104" r="6" fill="#facc15" stroke="#ca8a04" strokeWidth="1.5" />
+              </g>
+            )}
+          </g>
+        </g>
+      </g>
+    </svg>
+  );
+}

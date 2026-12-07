@@ -1,0 +1,248 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { authClient } from "@/lib/auth/client";
+import { catMood, type AppState } from "@/lib/game";
+import { api } from "./api";
+import ChoreList from "./ChoreList";
+import ChatPanel from "./ChatPanel";
+import Habitat, { type HabitatEvent, type HabitatHandle } from "./Habitat";
+import Store from "./Store";
+
+export type Tab = "todo" | "habitat" | "chat" | "store";
+export type AiStatus = { state: "ok" | "disabled" | "quota" | "rate_limited" | "unavailable"; message?: string };
+
+export type Actions = {
+  call: (path: string, method?: string, body?: unknown) => Promise<Record<string, unknown> | null>;
+  toast: (msg: string, tone?: "info" | "error" | "success") => void;
+  catEvent: (e: HabitatEvent) => void;
+  ai: AiStatus;
+  setAi: (s: AiStatus) => void;
+};
+
+type Toast = { id: number; msg: string; tone: "info" | "error" | "success" };
+
+function reminderFor(state: AppState): string | null {
+  const p = state.profile;
+  const name = p.catName;
+  const openChore = state.chores.find((c) => !c.done && !c.parentId);
+  const task = openChore ? `that “${openChore.title}”` : "a quick chore";
+  if (p.fullness < 30) return `${name} is looking hungry — time to tackle ${task}!`;
+  if (p.happiness < 35) return `${name} misses you. Knock out ${task} and share a treat?`;
+  if (p.health < 40) return `${name} isn't feeling great. Vitamin treats from the store could help.`;
+  if (p.completedToday === 0 && openChore) return `${name} is curled up waiting for you to start ${task}.`;
+  return null;
+}
+
+export default function PurrApp({ initial }: { initial: AppState }) {
+  const router = useRouter();
+  const [state, setState] = useState<AppState>(initial);
+  const [tab, setTab] = useState<Tab>("todo");
+  const [leftTab, setLeftTab] = useState<"todo" | "chat">("todo");
+  const [rightTab, setRightTab] = useState<"habitat" | "store">("habitat");
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [ai, setAi] = useState<AiStatus>({ state: "ok" });
+  const [notifyOn, setNotifyOn] = useState(false);
+  const [dismissedReminder, setDismissedReminder] = useState(false);
+  const toastId = useRef(0);
+  const stateRef = useRef(state);
+  const habitatRef = useRef<HabitatHandle>(null);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  const toast = useCallback((msg: string, tone: Toast["tone"] = "info") => {
+    const id = ++toastId.current;
+    setToasts((t) => [...t.slice(-2), { id, msg, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  }, []);
+
+  const catEvent = useCallback((e: HabitatEvent) => habitatRef.current?.trigger(e), []);
+
+  const call = useCallback(
+    async (path: string, method = "POST", body?: unknown) => {
+      const res = await api(path, method, body);
+      if (!res.ok) {
+        toast(res.error, "error");
+        return null;
+      }
+      if (res.state) setState(res.state);
+      return res as Record<string, unknown>;
+    },
+    [toast],
+  );
+
+  // Sync the user's timezone so daily chores reset at local midnight.
+  useEffect(() => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && tz !== initial.profile.timezone) void api("/api/profile", "PATCH", { timezone: tz }).then((r) => r.ok && r.state && setState(r.state));
+  }, [initial.profile.timezone]);
+
+  // Periodically refresh meters (decay is computed on the server).
+  useEffect(() => {
+    const t = setInterval(async () => {
+      const res = await api("/api/state");
+      if (res.ok && res.state) setState(res.state);
+    }, 5 * 60 * 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Opt-in, pet-themed local reminders.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only permission state after hydration
+    setNotifyOn(typeof Notification !== "undefined" && Notification.permission === "granted" && localStorage.getItem("purr-notify") === "1");
+  }, []);
+
+  useEffect(() => {
+    if (!notifyOn) return;
+    const t = setInterval(async () => {
+      if (document.visibilityState === "visible") return;
+      const msg = reminderFor(stateRef.current);
+      const last = Number(localStorage.getItem("purr-last-notify") || 0);
+      if (!msg || Date.now() - last < 3 * 60 * 60 * 1000) return;
+      localStorage.setItem("purr-last-notify", String(Date.now()));
+      try {
+        const reg = await navigator.serviceWorker?.getRegistration();
+        if (reg) await reg.showNotification("Purrductive", { body: msg, tag: "purr-reminder", icon: "/favicon.ico" });
+        else new Notification("Purrductive", { body: msg, tag: "purr-reminder" });
+      } catch {}
+    }, 10 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [notifyOn]);
+
+  async function toggleNotifications() {
+    if (typeof Notification === "undefined") {
+      toast("Notifications aren't supported in this browser.", "error");
+      return;
+    }
+    if (notifyOn) {
+      localStorage.setItem("purr-notify", "0");
+      setNotifyOn(false);
+      toast("Reminders turned off.");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") {
+      toast("Notifications are blocked in your browser settings.", "error");
+      return;
+    }
+    try {
+      await navigator.serviceWorker?.register("/sw.js");
+    } catch {}
+    localStorage.setItem("purr-notify", "1");
+    setNotifyOn(true);
+    toast(`${state.profile.catName} will gently remind you while this app is open in the background.`, "success");
+  }
+
+  async function signOut() {
+    await authClient.signOut().catch(() => null);
+    router.replace("/");
+    router.refresh();
+  }
+
+  const actions: Actions = { call, toast, catEvent, ai, setAi };
+  const reminder = dismissedReminder ? null : reminderFor(state);
+  const mood = catMood(state.profile);
+
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-orange-100 bg-white/80 px-4 py-2.5 backdrop-blur">
+        <div className="flex items-center gap-2">
+          <span className="text-lg font-black text-accent-dark">🐾 Purrductive</span>
+        </div>
+        <div className="flex items-center gap-2 text-sm font-bold">
+          <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800" title="Coins">🪙 {state.profile.coins}</span>
+          <span className="hidden rounded-full bg-rose-100 px-3 py-1 text-rose-700 sm:inline" title="Daily streak">🔥 {state.profile.streak} day{state.profile.streak === 1 ? "" : "s"}</span>
+          <button onClick={toggleNotifications} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={notifyOn ? "Turn off reminders" : "Turn on gentle reminders"} aria-label={notifyOn ? "Turn off reminders" : "Turn on reminders"}>
+            {notifyOn ? "🔔" : "🔕"}
+          </button>
+          <button onClick={signOut} className="rounded-full px-2.5 py-1 text-orange-900/70 hover:bg-orange-50">Sign out</button>
+        </div>
+      </header>
+
+      {reminder && (
+        <div className="flex shrink-0 items-center gap-2 bg-orange-100/80 px-4 py-2 text-sm text-orange-950">
+          <span aria-hidden>🐈</span>
+          <span className="flex-1">{reminder}</span>
+          <button onClick={() => setDismissedReminder(true)} className="font-bold text-orange-900/60 hover:text-orange-950" aria-label="Dismiss reminder">✕</button>
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:grid-rows-[auto_1fr]">
+        {/* Desktop: left column tabs (chores / chat) */}
+        <div className="hidden shrink-0 gap-1 border-r border-orange-100 bg-white/50 p-3 pb-2 lg:col-start-1 lg:row-start-1 lg:flex">
+          {(["todo", "chat"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setLeftTab(t)}
+              className={`flex-1 rounded-xl px-3 py-2 text-sm font-bold ${leftTab === t ? "bg-accent text-white" : "bg-orange-50 text-orange-900 hover:bg-orange-100"}`}
+            >
+              {t === "todo" ? "✅ To-Do List" : `💬 Ask ${state.profile.catName}`}
+            </button>
+          ))}
+        </div>
+        <section className={`${tab === "todo" ? "flex" : "hidden"} ${leftTab === "todo" ? "lg:flex" : "lg:hidden"} min-h-0 flex-1 flex-col lg:col-start-1 lg:row-start-2 lg:border-r lg:border-orange-100 lg:bg-white/50`}>
+          <ChoreList state={state} actions={actions} />
+        </section>
+        <section className={`${tab === "chat" ? "flex" : "hidden"} ${leftTab === "chat" ? "lg:flex" : "lg:hidden"} min-h-0 flex-1 flex-col lg:col-start-1 lg:row-start-2 lg:border-r lg:border-orange-100 lg:bg-white/50`}>
+          <ChatPanel catName={state.profile.catName} actions={actions} />
+        </section>
+
+        {/* Right column (desktop) / habitat + store (mobile) */}
+        <section className={`${tab === "habitat" || tab === "store" ? "flex" : "hidden"} min-h-0 flex-1 flex-col lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex`}>
+          <div className="hidden shrink-0 gap-1 p-3 pb-0 lg:flex">
+            {(["habitat", "store"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setRightTab(t)}
+                className={`rounded-xl px-4 py-2 text-sm font-bold ${rightTab === t ? "bg-plum text-white" : "bg-violet-50 text-violet-900 hover:bg-violet-100"}`}
+              >
+                {t === "habitat" ? "🏠 Cat Habitat" : "🛍️ Store"}
+              </button>
+            ))}
+          </div>
+          <div className={`min-h-0 flex-1 flex-col ${tab === "habitat" ? "flex" : "hidden"} ${rightTab === "habitat" ? "lg:flex" : "lg:hidden"}`}>
+            <Habitat state={state} mood={mood} actions={actions} handle={habitatRef} />
+          </div>
+          <div className={`min-h-0 flex-1 flex-col ${tab === "store" ? "flex" : "hidden"} ${rightTab === "store" ? "lg:flex" : "lg:hidden"}`}>
+            <Store state={state} actions={actions} />
+          </div>
+        </section>
+      </div>
+
+      <nav className="grid shrink-0 grid-cols-4 border-t border-orange-100 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Main">
+        {([
+          ["todo", "✅", "To-Do"],
+          ["habitat", "🐱", "Habitat"],
+          ["chat", "💬", `Ask ${state.profile.catName.slice(0, 8)}`],
+          ["store", "🛍️", "Store"],
+        ] as const).map(([t, icon, label]) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            aria-current={tab === t ? "page" : undefined}
+            className={`flex flex-col items-center gap-0.5 py-2 text-xs font-bold ${tab === t ? "text-accent-dark" : "text-orange-900/50"}`}
+          >
+            <span className={`text-xl transition ${tab === t ? "scale-110" : ""}`}>{icon}</span>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4 lg:bottom-6">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            role="status"
+            className={`pop-in pointer-events-auto max-w-md rounded-xl px-4 py-2 text-sm font-semibold shadow-lg ${
+              t.tone === "error" ? "bg-rose-600 text-white" : t.tone === "success" ? "bg-emerald-600 text-white" : "bg-orange-950 text-white"
+            }`}
+          >
+            {t.msg}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

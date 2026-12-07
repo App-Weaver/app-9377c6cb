@@ -1,0 +1,125 @@
+// Shared (client-safe) game catalog and rules.
+
+export const DIFFICULTIES = [
+  { level: 1, label: "Easy", points: 5 },
+  { level: 2, label: "Medium", points: 10 },
+  { level: 3, label: "Hard", points: 20 },
+  { level: 4, label: "Epic", points: 40 },
+] as const;
+
+export const SUBTASK_POINTS = 2;
+
+export function pointsForDifficulty(level: number) {
+  return DIFFICULTIES.find((d) => d.level === level)?.points ?? 10;
+}
+
+export type ConsumableEffect = { fullness?: number; happiness?: number; health?: number };
+
+export type Consumable = {
+  id: string;
+  kind: "food" | "toy" | "care";
+  name: string;
+  emoji: string;
+  price: number;
+  description: string;
+  effect: ConsumableEffect;
+};
+
+export const CONSUMABLES: Consumable[] = [
+  { id: "kibble", kind: "food", name: "Crunchy Kibble", emoji: "🥣", price: 10, description: "A simple, filling bowl.", effect: { fullness: 20 } },
+  { id: "tuna", kind: "food", name: "Tuna Can", emoji: "🐟", price: 25, description: "Fishy and delicious.", effect: { fullness: 40, happiness: 5 } },
+  { id: "salmon", kind: "food", name: "Salmon Feast", emoji: "🍣", price: 50, description: "A gourmet meal fit for royalty.", effect: { fullness: 70, happiness: 10, health: 5 } },
+  { id: "yarn", kind: "toy", name: "Yarn Ball", emoji: "🧶", price: 15, description: "Classic batting fun.", effect: { happiness: 12 } },
+  { id: "feather", kind: "toy", name: "Feather Wand", emoji: "🪶", price: 30, description: "Pounce! Pounce! Pounce!", effect: { happiness: 25 } },
+  { id: "mouse", kind: "toy", name: "Catnip Mouse", emoji: "🐭", price: 45, description: "Pure zoomies in toy form.", effect: { happiness: 40 } },
+  { id: "vitamins", kind: "care", name: "Vitamin Treats", emoji: "💊", price: 40, description: "Keeps your cat healthy.", effect: { health: 25 } },
+  { id: "brush", kind: "care", name: "Grooming Session", emoji: "🪮", price: 35, description: "Shiny coat, happy cat.", effect: { health: 10, happiness: 15 } },
+];
+
+export type Coat = { id: string; name: string; price: number; body: string; dark: string; belly: string; stripes: boolean };
+
+export const COATS: Coat[] = [
+  { id: "ginger", name: "Ginger Tabby", price: 0, body: "#f4a259", dark: "#d9822b", belly: "#fde6c8", stripes: true },
+  { id: "gray", name: "Storm Gray", price: 60, body: "#9aa3ad", dark: "#6b7580", belly: "#e3e7eb", stripes: true },
+  { id: "midnight", name: "Midnight Black", price: 80, body: "#3a3a46", dark: "#22222b", belly: "#55556a", stripes: false },
+  { id: "snow", name: "Snowball White", price: 80, body: "#f7f5f0", dark: "#d9d4c7", belly: "#ffffff", stripes: false },
+  { id: "siamese", name: "Siamese", price: 120, body: "#efe1c6", dark: "#6b4a35", belly: "#fbf3e3", stripes: false },
+  { id: "calico", name: "Calico", price: 150, body: "#fbf3e3", dark: "#e07a3a", belly: "#ffffff", stripes: false },
+];
+
+export type Accessory = { id: string; name: string; price: number; emoji: string };
+
+export const ACCESSORIES: Accessory[] = [
+  { id: "none", name: "No accessory", price: 0, emoji: "✨" },
+  { id: "bow", name: "Red Bow", price: 40, emoji: "🎀" },
+  { id: "bell", name: "Bell Collar", price: 50, emoji: "🔔" },
+  { id: "bandana", name: "Blue Bandana", price: 60, emoji: "🧣" },
+  { id: "wizard", name: "Wizard Hat", price: 100, emoji: "🧙" },
+  { id: "crown", name: "Royal Crown", price: 200, emoji: "👑" },
+];
+
+export const FREE_COSMETICS = ["coat:ginger", "accessory:none"];
+
+export function clamp(n: number, min = 0, max = 100) {
+  return Math.max(min, Math.min(max, n));
+}
+
+export type Meters = { health: number; happiness: number; fullness: number };
+
+/**
+ * Applies time-based decay. Fullness drops steadily; happiness drops faster
+ * once no chore has been completed for more than a day; health suffers when
+ * the cat is starving or sad and slowly recovers otherwise.
+ */
+export function decayMeters(m: Meters, hoursElapsed: number, hoursSinceLastChore: number): Meters {
+  const h = Math.max(0, Math.min(hoursElapsed, 24 * 14));
+  const fullness = clamp(m.fullness - 2 * h);
+  const idle = hoursSinceLastChore > 24;
+  const happiness = clamp(m.happiness - (idle ? 0.6 : 0.15) * h);
+  const struggling = fullness < 25 || happiness < 25;
+  const health = clamp(m.health + (struggling ? -0.5 : 0.2) * h);
+  return { health, happiness, fullness };
+}
+
+export function catMood(m: Meters): "thriving" | "content" | "hungry" | "sad" | "sick" {
+  if (m.health < 30) return "sick";
+  if (m.fullness < 30) return "hungry";
+  if (m.happiness < 35) return "sad";
+  if (m.happiness > 75 && m.fullness > 60 && m.health > 70) return "thriving";
+  return "content";
+}
+
+// Types shared between server and client.
+export type Chore = {
+  id: string;
+  parentId: string | null;
+  title: string;
+  notes: string;
+  difficulty: number;
+  points: number;
+  recurrence: "once" | "daily";
+  done: boolean;
+  createdAt: string;
+};
+
+export type Profile = {
+  catName: string;
+  coins: number;
+  health: number;
+  happiness: number;
+  fullness: number;
+  coat: string;
+  accessory: string;
+  timezone: string;
+  streak: number;
+  completedToday: number;
+  lastChoreAt: string | null;
+};
+
+export type AppState = {
+  user: { name: string | null; email: string | null };
+  profile: Profile;
+  chores: Chore[];
+  inventory: Record<string, number>;
+  owned: string[];
+};

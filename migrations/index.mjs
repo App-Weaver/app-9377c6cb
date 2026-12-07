@@ -1,0 +1,60 @@
+// App-owned schema migrations (public schema only; never touches neon_auth).
+// Each migration is a list of idempotent statements applied in a single transaction.
+export const migrations = [
+  {
+    id: "001_init",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS profiles (
+        user_id text PRIMARY KEY,
+        cat_name text NOT NULL DEFAULT 'Mochi',
+        coins integer NOT NULL DEFAULT 25 CHECK (coins >= 0),
+        health double precision NOT NULL DEFAULT 90,
+        happiness double precision NOT NULL DEFAULT 80,
+        fullness double precision NOT NULL DEFAULT 70,
+        timezone text NOT NULL DEFAULT 'UTC',
+        coat text NOT NULL DEFAULT 'ginger',
+        accessory text NOT NULL DEFAULT 'none',
+        last_decay_at timestamptz NOT NULL DEFAULT now(),
+        last_chore_at timestamptz,
+        last_pet_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE TABLE IF NOT EXISTS chores (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id text NOT NULL,
+        parent_id uuid REFERENCES chores(id) ON DELETE CASCADE,
+        title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),
+        notes text NOT NULL DEFAULT '' CHECK (char_length(notes) <= 500),
+        difficulty smallint NOT NULL DEFAULT 2 CHECK (difficulty BETWEEN 1 AND 4),
+        points integer NOT NULL DEFAULT 10 CHECK (points BETWEEN 1 AND 100),
+        recurrence text NOT NULL DEFAULT 'once' CHECK (recurrence IN ('once', 'daily')),
+        completed_at timestamptz,
+        last_completed_on date,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE INDEX IF NOT EXISTS chores_user_idx ON chores (user_id, created_at)`,
+      `CREATE INDEX IF NOT EXISTS chores_parent_idx ON chores (parent_id)`,
+      `CREATE TABLE IF NOT EXISTS completions (
+        id bigserial PRIMARY KEY,
+        user_id text NOT NULL,
+        chore_id uuid REFERENCES chores(id) ON DELETE SET NULL,
+        coins integer NOT NULL,
+        completed_on date NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE INDEX IF NOT EXISTS completions_user_idx ON completions (user_id, completed_on)`,
+      `CREATE TABLE IF NOT EXISTS inventory (
+        user_id text NOT NULL,
+        item_id text NOT NULL,
+        quantity integer NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+        PRIMARY KEY (user_id, item_id)
+      )`,
+      `CREATE TABLE IF NOT EXISTS owned_cosmetics (
+        user_id text NOT NULL,
+        item_id text NOT NULL,
+        acquired_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, item_id)
+      )`,
+    ],
+  },
+];
