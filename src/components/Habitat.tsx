@@ -1,14 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { ACHIEVEMENTS, CONSUMABLES, DECORATIONS, GOLDEN_BOWL, FIXTURE_MAX_Y, FLOORS, WALLPAPERS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, TRICKS, levelInfo, type AppState, type TrickId, type FixtureId, type Pos } from "@/lib/game";
+import { ACHIEVEMENTS, CONSUMABLES, DECORATIONS, FIXTURE_MAX_Y, FLOORS, WALLPAPERS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, TRICKS, levelInfo, type AppState, type TrickId, type FixtureId, type Pos } from "@/lib/game";
 import CatBed from "./CatBed";
 import CatSprite, { type CatPose } from "./CatSprite";
 import DecorIcon from "./DecorIcon";
 import DecorLayer from "./DecorLayer";
 import Draggable from "./Draggable";
 import WeatherWindow from "./WeatherWindow";
-import { GoldenBowlIcon } from "./RewardPreview";
 import { sfx, startPurr as startPurrSound, stopPurr } from "./sound";
 import type { Actions } from "./PurrApp";
 
@@ -34,9 +33,6 @@ type Poof = { id: string; emoji: string; x: number };
 
 const TOY_MIN_X = 6;
 const TOY_MAX_X = 94;
-const BOWL_MIN_X = 10;
-const BOWL_MAX_X = 90;
-const BOWL_DEFAULT_X = 28;
 
 function defaultToyX(id: string) {
   let h = 0;
@@ -83,7 +79,6 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   /** Kicker toy the cat is hugging and bunny-kicking. */
   const [hug, setHug] = useState<{ toyId: string; emoji: string } | null>(null);
   /** Wand toy the user is holding up in the air. */
-  const [bowlAt, setBowlAt] = useState<number | null>(null);
   const [wand, setWand] = useState<{ toyId: string; x: number; y: number } | null>(null);
   const [editingName, setEditingName] = useState(false);
   /** A housemate's cat visiting for a playdate. */
@@ -100,8 +95,6 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const toysRef = useRef(state.toys);
   const toyPosRef = useRef(toyPos);
   const bowlRef = useRef(p.bowl);
-  const bowlXRef = useRef(bowlAt ?? BOWL_DEFAULT_X);
-  const cushionXRef = useRef(p.layout.cushion.x);
   const poseRef = useRef<CatPose>("idle");
   const phase = useRef<{ kind: "awake" | "asleep"; until: number }>({ kind: "awake", until: 0 });
   const eatingRef = useRef(false);
@@ -111,10 +104,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     toysRef.current = state.toys;
     toyPosRef.current = toyPos;
     bowlRef.current = p.bowl;
-    bowlXRef.current = bowlAt ?? BOWL_DEFAULT_X;
-    cushionXRef.current = p.layout.cushion.x;
     poseRef.current = pose;
-  }, [mood, x, state.toys, toyPos, p.bowl, bowlAt, p.layout.cushion.x, pose]);
+  }, [mood, x, state.toys, toyPos, p.bowl, pose]);
 
   /** Poking, rubbing, feeding or playing wakes a sleeping cat for a fresh awake stretch. */
   const wakeUp = useCallback(() => {
@@ -243,16 +234,15 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
   const goEat = useCallback(() => {
     eatingRef.current = true;
-    const bowlX = bowlXRef.current;
-    const fromRight = xRef.current >= bowlX || bowlX < 15;
-    const spot = bowlX + (fromRight ? pxToPct(42) : -pxToPct(42));
-    walkTo(spot, () => {
-      setFacing(fromRight ? "left" : "right");
-      setDuration(0);
-      setPose("eat");
-      sfx.crunch(2.6);
-      busyUntil.current = Date.now() + 2800;
-      schedule(async () => {
+    // No bowl: the cat munches right where it is.
+    const food = CONSUMABLES.find((c) => c.id === bowlRef.current);
+    setDuration(0);
+    setX(currentX());
+    setPose("eat");
+    if (food) float(food.emoji, 1);
+    sfx.crunch(2.6);
+    busyUntil.current = Date.now() + 2800;
+    schedule(async () => {
         const res = await actions.call("/api/cat/eat", "POST");
         eatingRef.current = false;
         setPose("idle");
@@ -262,9 +252,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           actions.toast(`${p.catName} finished the ${food?.name ?? "food"}.`, "success");
         }
         schedule(wanderRef.current, 900);
-      }, 2800);
-    });
-  }, [actions, p.catName, pxToPct, walkTo, schedule, float]);
+    }, 2800);
+  }, [actions, p.catName, currentX, schedule, float]);
 
   const wander = useCallback(() => {
     if (Date.now() < busyUntil.current) {
@@ -291,9 +280,12 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         setPose("sleep");
         schedule(wander, Math.min(30_000, Math.max(1000, phase.current.until - Date.now())));
       };
-      if (poseRef.current === "sleep") return keepSleeping();
-      const bed = clampX(cushionXRef.current + pxToPct(20));
-      return Math.abs(xRef.current - bed) > 3 ? walkTo(bed, keepSleeping, 120) : keepSleeping();
+      // Curl up right where it is and stay put until the nap is over.
+      if (poseRef.current !== "sleep") {
+        setDuration(0);
+        setX(currentX());
+      }
+      return keepSleeping();
     }
 
     if (bowlRef.current && !eatingRef.current) return goEat();
@@ -353,7 +345,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         schedule(wander, 3000 + Math.random() * 5000);
       }
     }
-  }, [schedule, goEat, chaseToy, pxToPct, toyX, walkTo]);
+  }, [schedule, goEat, chaseToy, pxToPct, toyX, walkTo, currentX]);
 
   useEffect(() => {
     wanderRef.current = wander;
@@ -425,6 +417,15 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     handle,
     () => ({
       trigger: (e: HabitatEvent) => {
+        // News from elsewhere in the app doesn't rouse a napping cat; only a playdate does.
+        if (poseRef.current === "sleep" && e.type !== "playdate") {
+          if (e.type === "celebrate") float("🪙", 1);
+          else if (e.type === "levelup") {
+            float("⭐", 1);
+            setLevelUp({ n: Date.now(), text: e.text });
+          }
+          return;
+        }
         wakeUp();
         if (e.type === "playdate") {
           setFriend({ cat: e.friend, x: 85, facing: "left", until: Date.now() + PLAYDATE_MS, hop: false });
@@ -491,6 +492,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     const away = pokePct <= here ? here + 18 : here - 18;
     setFacing(away > here ? "left" : "right");
     setPose("angry");
+    sfx.hiss();
     float("💢", 2);
     busyUntil.current = Date.now() + 2600;
     schedule(() => walkTo(away, () => { setPose("sit"); schedule(wander, 1400); }, 30), 1100);
@@ -571,15 +573,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     if (!res) return;
     wakeUp();
     if (item.kind === "food") {
-      // Set the bowl down just in front of the cat.
-      const ahead = (facing === "right" ? 1 : -1) * pxToPct(70);
-      let spot = xRef.current + ahead;
-      if (spot < BOWL_MIN_X || spot > BOWL_MAX_X) spot = xRef.current - ahead;
-      spot = Math.max(BOWL_MIN_X, Math.min(BOWL_MAX_X, spot));
-      setBowlAt(spot);
-      bowlXRef.current = spot;
       bowlRef.current = itemId;
-      actions.toast(`You set down a bowl of ${item.name}.`, "success");
+      actions.toast(`You fed ${p.catName} some ${item.name}.`, "success");
       if (!eatingRef.current) {
         busyUntil.current = 0;
         schedule(wander, 500);
@@ -712,11 +707,9 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   }
 
   const owned = CONSUMABLES.filter((c) => (state.inventory[c.id] ?? 0) > 0);
-  const bowlItem = CONSUMABLES.find((c) => c.id === p.bowl) ?? null;
   const toysFull = state.toys.length >= MAX_HABITAT_TOYS;
   const storedDecor = state.decor.filter((d) => !d.placed);
   const decorFull = state.decor.filter((d) => d.placed).length >= MAX_PLACED_DECOR;
-  const goldenBowl = state.owned.includes(GOLDEN_BOWL);
   const trophies = state.achievements.map((a) => ACHIEVEMENTS.find((x) => x.id === a.id)).filter((a) => a !== undefined);
 
   return (
@@ -806,30 +799,6 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           )}
         </div>
 
-        {/* food bowl: set down when you feed the cat, gone once it has eaten */}
-        {bowlItem && (
-          <span
-            key={bowlItem.id}
-            className="bowl-pop pointer-events-none absolute bottom-[7%] z-[5] -translate-x-1/2"
-            style={{ left: `${bowlAt ?? BOWL_DEFAULT_X}%` }}
-            role="img"
-            aria-label={`Food bowl with ${bowlItem.name}`}
-          >
-            {goldenBowl ? (
-              <span className="relative block">
-                <span className="absolute -top-4 left-1/2 z-[1] -translate-x-1/2 text-2xl leading-none">{bowlItem.emoji}</span>
-                <GoldenBowlIcon />
-              </span>
-            ) : (
-            <span className="relative block h-7 w-16">
-              <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-2xl leading-none">{bowlItem.emoji}</span>
-              <span className="absolute inset-x-0 top-0 h-2.5 rounded-[50%] bg-amber-700 ring-2 ring-sky-600" />
-              <span className="absolute inset-x-1 bottom-0 top-1 rounded-b-[2rem] bg-gradient-to-b from-sky-400 to-sky-600 shadow-md" />
-              <span className="absolute inset-x-3 top-3.5 text-center text-[9px] font-black tracking-wider text-white/90">MEOW</span>
-            </span>
-            )}
-          </span>
-        )}
 
         {/* toys the cat can bat around */}
         {state.toys.map((t) => {

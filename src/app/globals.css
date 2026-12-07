@@ -55,11 +55,6 @@ body {
 .toy-roll-right { animation: toyRollRight 650ms ease-out; }
 .toy-roll-left { animation: toyRollLeft 650ms ease-out; }
 .toy-poof { animation: toyPoof 900ms ease-out forwards; }
-.bowl-pop { animation: bowlPop 350ms ease-out; }
-@keyframes bowlPop {
-  0% { opacity: 0; transform: translateY(-14px) scale(0.6); }
-  100% { opacity: 1; transform: none; }
-}
 @keyframes toyRollRight {
   0% { transform: rotate(0) translateY(0); }
   40% { transform: rotate(240deg) translateY(-10px); }
@@ -286,14 +281,6 @@ body {
 .chart-draw:not([stroke-dasharray]) {
   stroke-dasharray: 600;
   animation: chartDraw 0.9s ease-out both;
-}
-@keyframes bowlGleam {
-  0% { left: -20%; }
-  60%, 100% { left: 120%; }
-}
-.bowl-gleam {
-  transform: skewX(-20deg);
-  animation: bowlGleam 2.6s ease-in-out infinite;
 }
 @keyframes trophyPop {
   0% { transform: translateY(8px) scale(0.6); opacity: 0; }

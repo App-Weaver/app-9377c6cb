@@ -231,6 +231,14 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160, sta
                 <circle cx="106" cy="8" r="2.5" fill="#fff" />
               </g>
             )}
+            {acc === "chefhat" && (
+              <g>
+                <path d="M64 36 V 22 H 104 V 36 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
+                <path d="M64 24 C 50 22, 52 2, 68 6 C 70 -6, 98 -6, 100 6 C 116 2, 118 22, 104 24 Z" fill="#fff" stroke="#cbd5e1" strokeWidth="1.5" />
+                <path d="M76 22 V 12 M92 22 V 12" stroke="#e2e8f0" strokeWidth="2" strokeLinecap="round" />
+                <path d="M64 31 H104" stroke="#f59e0b" strokeWidth="3" />
+              </g>
+            )}
             {acc === "medal" && (
               <g>
                 <path d="M70 92 L 80 112 M98 92 L 88 112" stroke="#2563eb" strokeWidth="6" strokeLinecap="round" />

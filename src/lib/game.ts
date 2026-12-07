@@ -114,6 +114,7 @@ export const ACCESSORIES: Accessory[] = [
   { id: "xmasscarf", name: "Holiday Scarf", price: 60, emoji: "🧣", season: "christmas" },
   { id: "medal", name: "Gold Medal", price: 0, emoji: "🏅", exclusive: true },
   { id: "goldcrown", name: "Jeweled Crown", price: 0, emoji: "💎", exclusive: true },
+  { id: "chefhat", name: "Chef's Hat", price: 0, emoji: "👨‍🍳", exclusive: true },
 ];
 
 export type Decoration = {
@@ -286,7 +287,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "streak30", name: "Monthly Master", emoji: "🗓️", description: "Complete chores 30 days in a row.", goal: 30, reward: "accessory:goldcrown", rewardName: "Jeweled Crown", progress: (s) => s.streak },
   { id: "chores100", name: "Century Club", emoji: "💯", description: "Complete 100 chores.", goal: 100, reward: "coat:golden", rewardName: "Golden Tabby coat", progress: (s) => s.totalChores },
   { id: "stack", name: "Stack Smasher", emoji: "🥞", description: "Finish every chore in a stack.", goal: 1, reward: "wallpaper:goldstars", rewardName: "Gold Stars wallpaper", progress: (s) => s.stacksFinished },
-  { id: "wellfed", name: "Well Fed", emoji: "🍽️", description: "Don't let your cat go hungry for 7 days.", goal: 7, reward: GOLDEN_BOWL, rewardName: "Golden Bowl", progress: (s) => s.wellFedDays },
+  { id: "wellfed", name: "Well Fed", emoji: "🍽️", description: "Don't let your cat go hungry for 7 days.", goal: 7, reward: "accessory:chefhat", rewardName: "Chef's Hat", progress: (s) => s.wellFedDays },
   { id: "alltoys", name: "Toy Tester", emoji: "🧸", description: "Play with every toy in the store.", goal: CORE_TOY_IDS().length, reward: "floor:starlight", rewardName: "Starlight Tiles floor", progress: (s) => { const core = CORE_TOY_IDS(); return s.toysTried.filter((t) => core.includes(t)).length; } },
 ];
 

@@ -191,6 +191,7 @@ function unlockAchievements(data: GuestData) {
     data.achievements = [...(data.achievements ?? []), { id: a.id, at: Date.now() }];
     if (!data.owned.includes(a.reward)) data.owned.push(a.reward);
   }
+  for (const a of ACHIEVEMENTS) if (have.has(a.id) && !data.owned.includes(a.reward)) data.owned.push(a.reward);
 }
 
 function historyOf(data: GuestData): HistoryData {

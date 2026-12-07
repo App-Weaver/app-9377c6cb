@@ -196,6 +196,12 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     for (const r of inserted) achievements.push({ id: r.achievement_id, unlockedAt: new Date(r.unlocked_at).toISOString() });
     for (const reward of rewards) if (!owned.includes(reward)) owned.push(reward);
   }
+  // Grant rewards for badges unlocked before their reward changed.
+  const missing = ACHIEVEMENTS.filter((a) => achievements.some((x) => x.id === a.id) && !owned.includes(a.reward)).map((a) => a.reward);
+  if (missing.length) {
+    await sql`INSERT INTO owned_cosmetics (user_id, item_id) SELECT ${user.id}, unnest(${missing}::text[]) ON CONFLICT DO NOTHING`;
+    owned.push(...missing);
+  }
   const memberRows = (await sql`
     SELECT h.name AS household, m.user_id, m.display_name FROM household_members me
     JOIN households h ON h.id = me.household_id JOIN household_members m ON m.household_id = me.household_id

@@ -174,6 +174,31 @@ export const sfx = {
     }
   },
 
+  /** An angry hiss: a breathy rush of filtered noise that swells then fades. */
+  hiss() {
+    const c = audio();
+    if (!c) return;
+    const t = c.currentTime + 0.01;
+    const len = rand(0.7, 0.95);
+    const src = noise(c);
+    const hp = c.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 2200;
+    const band = c.createBiquadFilter();
+    band.type = "bandpass";
+    band.Q.value = 0.9;
+    band.frequency.setValueAtTime(rand(3800, 4600), t);
+    band.frequency.linearRampToValueAtTime(rand(5600, 6400), t + len);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.7, t + 0.06);
+    g.gain.setValueAtTime(0.55, t + len * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(hp).connect(band).connect(g).connect(out!);
+    src.start(t, Math.random() * 0.1);
+    src.stop(t + len + 0.05);
+  },
+
   coin() {
     const c = audio();
     if (!c) return;
