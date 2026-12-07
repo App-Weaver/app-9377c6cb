@@ -95,4 +95,8 @@ export const migrations = [
       `CREATE INDEX IF NOT EXISTS habitat_decor_user_idx ON habitat_decor (user_id, created_at)`,
     ],
   },
+  {
+    id: "005_habitat_layout",
+    statements: [`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS layout jsonb NOT NULL DEFAULT '{}'::jsonb`],
+  },
 ];

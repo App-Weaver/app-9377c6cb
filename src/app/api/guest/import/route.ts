@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import {
   ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
-  SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, pointsForDifficulty,
+  SUBTASK_POINTS, TOY_MAX_HEALTH, clamp, normalizeLayout, pointsForDifficulty,
 } from "@/lib/game";
 import { HttpError, withUser, readJson } from "@/lib/state";
 
@@ -103,6 +103,7 @@ function parseGuest(raw: unknown) {
     coat: wearable("coat", p.coat, "ginger"),
     accessory: wearable("accessory", p.accessory, "none"),
     bowl,
+    layout: normalizeLayout(p.layout),
     lastDecayAt: ts(p.lastDecayAt) ?? new Date().toISOString(),
     lastChoreAt: ts(p.lastChoreAt),
   };
@@ -142,7 +143,7 @@ export const POST = withUser(async (user, request) => {
   await sql.transaction([
     sql`
       UPDATE profiles SET cat_name = ${p.catName}, coins = ${p.coins}, health = ${p.health}, happiness = ${p.happiness},
-        fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, bowl_item = ${p.bowl},
+        fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb,
         last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt}
       WHERE user_id = ${user.id}`,
     choreInsert(g.parentRows),

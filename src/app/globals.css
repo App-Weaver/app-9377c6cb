@@ -239,3 +239,58 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* draggable habitat items */
+.draggable {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.draggable[data-dragging] {
+  z-index: 30;
+  cursor: grabbing;
+  filter: drop-shadow(0 10px 12px rgb(0 0 0 / 0.25));
+  scale: 1.06;
+}
+
+/* window weather */
+.raindrop { animation: rainFall 0.8s linear infinite; }
+.snowflake { animation: snowFall 4s linear infinite; }
+.lightning { opacity: 0; animation: lightning 7s infinite; }
+.leaf { animation: leafBlow 3.4s linear infinite; }
+.fog { animation: fogDrift 9s ease-in-out infinite alternate; }
+.twinkle { animation: twinkle 2.4s ease-in-out infinite; }
+.sun-glow { animation: sunGlow 4s ease-in-out infinite; }
+@keyframes rainFall {
+  0% { transform: translateY(-20%) translateX(0); opacity: 0; }
+  10% { opacity: 1; }
+  100% { transform: translateY(900%) translateX(-6px); opacity: 0.6; }
+}
+@keyframes snowFall {
+  0% { transform: translate(0, -10%); opacity: 0; }
+  10% { opacity: 1; }
+  50% { transform: translate(6px, 900%); }
+  100% { transform: translate(-4px, 1800%); opacity: 0.4; }
+}
+@keyframes lightning {
+  0%, 89%, 93%, 100% { opacity: 0; }
+  90%, 92% { opacity: 0.85; }
+}
+@keyframes leafBlow {
+  0% { transform: translateX(-30%) rotate(0); left: -10%; }
+  100% { transform: translateX(0) rotate(360deg); left: 110%; }
+}
+@keyframes fogDrift {
+  0% { transform: translateX(-12%); }
+  100% { transform: translateX(12%); }
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+@keyframes sunGlow {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}

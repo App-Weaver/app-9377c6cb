@@ -79,6 +79,44 @@ export const DECORATIONS: Decoration[] = [
 
 export const MAX_PLACED_DECOR = 12;
 
+/** Built-in habitat furniture the user can rearrange. x = horizontal center, y = distance from the floor (% of the habitat). */
+export const FIXTURES = ["window", "art", "plant", "rug", "cushion", "bowl"] as const;
+export type FixtureId = (typeof FIXTURES)[number];
+export type Pos = { x: number; y: number };
+export type Layout = Record<FixtureId, Pos>;
+
+export const DEFAULT_LAYOUT: Layout = {
+  window: { x: 21, y: 58 },
+  art: { x: 86, y: 72 },
+  plant: { x: 92, y: 24 },
+  rug: { x: 50, y: 6 },
+  cushion: { x: 13, y: 8 },
+  bowl: { x: 24, y: 7 },
+};
+
+/** Floor items stay on the floor so the cat can reach them. */
+export const FIXTURE_MAX_Y: Record<FixtureId, number> = { window: 62, art: 82, plant: 80, rug: 22, cushion: 24, bowl: 20 };
+
+export function clampFixture(id: FixtureId, x: number, y: number): Pos {
+  return {
+    x: Math.round(Math.max(3, Math.min(97, x)) * 10) / 10,
+    y: Math.round(Math.max(0, Math.min(FIXTURE_MAX_Y[id], y)) * 10) / 10,
+  };
+}
+
+/** Fills in defaults and clamps any stored layout (from the database or browser storage). */
+export function normalizeLayout(raw: unknown): Layout {
+  const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const out = { ...DEFAULT_LAYOUT };
+  for (const id of FIXTURES) {
+    const v = src[id] as { x?: unknown; y?: unknown } | undefined;
+    if (v && typeof v.x === "number" && typeof v.y === "number" && Number.isFinite(v.x) && Number.isFinite(v.y)) {
+      out[id] = clampFixture(id, v.x, v.y);
+    }
+  }
+  return out;
+}
+
 export const TOY_MAX_HEALTH = 100;
 export const TOY_HIT_DAMAGE = 20;
 export const MAX_HABITAT_TOYS = 3;
@@ -152,6 +190,7 @@ export type Profile = {
   completedToday: number;
   lastChoreAt: string | null;
   bowl: string | null;
+  layout: Layout;
 };
 
 export type HabitatToy = { id: string; itemId: string; health: number };

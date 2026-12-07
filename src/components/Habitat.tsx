@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { CONSUMABLES, DECORATIONS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState } from "@/lib/game";
+import { CONSUMABLES, DECORATIONS, FIXTURE_MAX_Y, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
 import CatSprite, { type CatPose } from "./CatSprite";
 import DecorLayer from "./DecorLayer";
+import Draggable from "./Draggable";
+import WeatherWindow from "./WeatherWindow";
 import type { Actions } from "./PurrApp";
 
 export type HabitatEvent = { type: "celebrate" | "purr" | "eat" | "play"; emoji?: string };
@@ -20,7 +22,6 @@ export type HabitatHandle = { trigger: (e: HabitatEvent) => void };
 type Floater = { id: number; emoji: string; x: number };
 type Poof = { id: string; emoji: string; x: number };
 
-const BOWL_X = 24;
 const TOY_MIN_X = 6;
 const TOY_MAX_X = 94;
 
@@ -65,6 +66,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const toysRef = useRef(state.toys);
   const toyPosRef = useRef(toyPos);
   const bowlRef = useRef(p.bowl);
+  const bowlXRef = useRef(p.layout.bowl.x);
   const eatingRef = useRef(false);
   useEffect(() => {
     moodRef.current = mood;
@@ -72,7 +74,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     toysRef.current = state.toys;
     toyPosRef.current = toyPos;
     bowlRef.current = p.bowl;
-  }, [mood, x, state.toys, toyPos, p.bowl]);
+    bowlXRef.current = p.layout.bowl.x;
+  }, [mood, x, state.toys, toyPos, p.bowl, p.layout.bowl.x]);
 
   const pxToPct = useCallback((px: number) => {
     const w = sceneRef.current?.getBoundingClientRect().width || 600;
@@ -169,9 +172,11 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
   const goEat = useCallback(() => {
     eatingRef.current = true;
-    const spot = BOWL_X + pxToPct(42);
+    const bowlX = bowlXRef.current;
+    const fromRight = xRef.current >= bowlX || bowlX < 15;
+    const spot = bowlX + (fromRight ? pxToPct(42) : -pxToPct(42));
     walkTo(spot, () => {
-      setFacing("left");
+      setFacing(fromRight ? "left" : "right");
       setDuration(0);
       setPose("eat");
       busyUntil.current = Date.now() + 2800;
@@ -399,6 +404,15 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     }
   }
 
+  function fixture(id: FixtureId) {
+    return {
+      pos: p.layout[id],
+      maxY: FIXTURE_MAX_Y[id],
+      sceneRef,
+      onDrop: async (pos: Pos) => (await actions.call("/api/layout", "PATCH", { item: id, ...pos })) !== null,
+    };
+  }
+
   function onBowlTap() {
     if (p.bowl) {
       actions.toast(`The bowl is full of ${CONSUMABLES.find((c) => c.id === p.bowl)?.name ?? "food"}.`);
@@ -455,32 +469,34 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         ref={sceneRef}
         className="relative min-h-[260px] flex-1 select-none overflow-hidden rounded-3xl bg-gradient-to-b from-[#ffe9d1] to-[#ffd9b3] shadow-inner ring-1 ring-orange-200 lg:min-h-[360px]"
       >
-        {/* window */}
-        <div className="absolute left-[8%] top-[8%] h-[34%] w-[26%] max-w-48 overflow-hidden rounded-xl border-[6px] border-white bg-gradient-to-b from-sky-300 to-sky-100 shadow">
-          <div className="cloud absolute top-[20%] text-3xl opacity-90">☁️</div>
-          <div className="cloud absolute top-[55%] text-xl opacity-80" style={{ animationDelay: "-25s" }}>☁️</div>
-          <div className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 bg-white" />
-          <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 bg-white" />
-        </div>
-        {/* wall art */}
-        <div className="absolute right-[10%] top-[10%] rounded-lg border-4 border-amber-700/60 bg-amber-50 px-3 py-2 text-2xl shadow">🐟</div>
         {/* floor */}
         <div className="absolute inset-x-0 bottom-0 h-[32%] bg-gradient-to-b from-[#d9a273] to-[#c48a5c]" />
-        <div className="absolute bottom-[6%] left-1/2 h-[14%] w-[55%] -translate-x-1/2 rounded-[50%] bg-rose-300/60" />
-        {/* furniture */}
-        <div className="absolute bottom-[24%] right-[5%] text-5xl" aria-hidden>🪴</div>
-        <div className="absolute bottom-[8%] left-[4%] h-8 w-24 rounded-[50%] bg-violet-400 shadow-md ring-4 ring-violet-300" aria-hidden />
+
+        {/* built-in furniture: drag to rearrange */}
+        <Draggable {...fixture("window")} label="Window" className="z-[1] h-[34%] w-[26%] max-w-48">
+          <WeatherWindow />
+        </Draggable>
+        <Draggable {...fixture("art")} label="Fish picture" className="z-[1] rounded-lg border-4 border-amber-700/60 bg-amber-50 px-3 py-2 text-2xl shadow">
+          <span aria-hidden>🐟</span>
+        </Draggable>
+        <Draggable {...fixture("rug")} label="Rug" className="z-[1] h-[14%] w-[55%] rounded-[50%] bg-rose-300/60">
+          <span className="sr-only">Rug</span>
+        </Draggable>
+        <Draggable {...fixture("cushion")} label="Cushion" className="z-[2] h-8 w-24 rounded-[50%] bg-violet-400 shadow-md ring-4 ring-violet-300">
+          <span className="sr-only">Cushion</span>
+        </Draggable>
+        <Draggable {...fixture("plant")} label="Plant" className="z-[2] text-5xl leading-none">
+          <span aria-hidden>🪴</span>
+        </Draggable>
 
         <DecorLayer decor={state.decor} sceneRef={sceneRef} actions={actions} />
 
-        {/* food bowl: always present, filled when you feed the cat */}
-        <button
-          type="button"
-          onClick={onBowlTap}
-          className="absolute bottom-[7%] z-[5] -translate-x-1/2"
-          style={{ left: `${BOWL_X}%` }}
-          aria-label={bowlItem ? `Food bowl with ${bowlItem.name}` : "Empty food bowl"}
-          title={bowlItem ? bowlItem.name : "Empty bowl — tap to fill"}
+        {/* food bowl: always present, filled when you feed the cat; drag to move */}
+        <Draggable
+          {...fixture("bowl")}
+          onTap={onBowlTap}
+          label={bowlItem ? `Food bowl with ${bowlItem.name}. Tap to check it` : "Empty food bowl. Tap to fill it"}
+          className="z-[5]"
         >
           <span className="relative block h-7 w-16">
             {bowlItem && (
@@ -492,7 +508,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             <span className="absolute inset-x-1 bottom-0 top-1 rounded-b-[2rem] bg-gradient-to-b from-sky-400 to-sky-600 shadow-md" />
             <span className="absolute inset-x-3 top-3.5 text-center text-[9px] font-black tracking-wider text-white/90">MEOW</span>
           </span>
-        </button>
+        </Draggable>
 
         {/* toys the cat can bat around */}
         {state.toys.map((t) => {
@@ -554,7 +570,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {f.emoji}
           </span>
         ))}
-        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it · drag decorations</p>
+        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it · drag furniture to rearrange</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2">

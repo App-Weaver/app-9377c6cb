@@ -2,7 +2,8 @@
 // It mirrors the server Route Handlers so the UI can stay the same.
 import {
   ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR,
-  SUBTASK_POINTS, TOY_HIT_DAMAGE, TOY_MAX_HEALTH, clamp, decayMeters, pointsForDifficulty, toyHitHappiness,
+  FIXTURES, SUBTASK_POINTS, TOY_HIT_DAMAGE, TOY_MAX_HEALTH, clamp, clampFixture, decayMeters, normalizeLayout,
+  pointsForDifficulty, toyHitHappiness, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence,
 } from "./game";
 
@@ -36,6 +37,7 @@ export type GuestData = {
     coat: string;
     accessory: string;
     bowl: string | null;
+    layout?: Partial<Record<FixtureId, Pos>>;
     lastDecayAt: number;
     lastChoreAt: number | null;
     lastPetAt: number | null;
@@ -184,6 +186,7 @@ export function toAppState(data: GuestData): AppState {
       completedToday: data.completions.filter((c) => c.on === on).length,
       lastChoreAt: p.lastChoreAt ? new Date(p.lastChoreAt).toISOString() : null,
       bowl: p.bowl,
+      layout: normalizeLayout(p.layout),
     },
     chores,
     inventory: Object.fromEntries(Object.entries(data.inventory).filter(([, q]) => q > 0)),
@@ -496,6 +499,19 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       if (body.x !== undefined) d.x = coord(body.x, 3, 97);
       if (body.y !== undefined) d.y = coord(body.y, 0, 85);
       if (body.placed !== undefined) d.placed = body.placed === true;
+      return {};
+    },
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/api\/layout$/,
+    run: (data, body) => {
+      const item = body.item as FixtureId;
+      if (!FIXTURES.includes(item)) throw new GuestError(404, "Unknown item.");
+      if (typeof body.x !== "number" || typeof body.y !== "number" || !Number.isFinite(body.x) || !Number.isFinite(body.y)) {
+        throw new GuestError(400, "Invalid position.");
+      }
+      data.profile.layout = { ...data.profile.layout, [item]: clampFixture(item, body.x, body.y) };
       return {};
     },
   },

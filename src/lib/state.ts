@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getSessionUser, type SessionUser } from "@/lib/auth/server";
-import { decayMeters, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
+import { decayMeters, normalizeLayout, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
 
 type ProfileRow = {
   user_id: string;
@@ -17,6 +17,7 @@ type ProfileRow = {
   last_chore_at: string | null;
   last_pet_at: string | null;
   bowl_item: string | null;
+  layout: unknown;
   created_at: string;
 };
 
@@ -134,6 +135,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     completedToday: statRows[0]?.completed_today ?? 0,
     lastChoreAt: p.last_chore_at ? new Date(p.last_chore_at).toISOString() : null,
     bowl: p.bowl_item ?? null,
+    layout: normalizeLayout(p.layout),
   };
   const toys: HabitatToy[] = toyRows.map((r) => ({ id: String(r.id), itemId: r.item_id, health: Number(r.health) }));
 
