@@ -1,4 +1,5 @@
 import "server-only";
+import type { ChoreSuggestion } from "@/lib/game";
 
 export type AiOperation = "summarize" | "rewrite" | "classify" | "extract";
 
@@ -92,6 +93,36 @@ export async function callAi(req: {
     };
   }
   return { ok: false, state: "error", message: "Something went wrong asking the AI. Please try again.", httpStatus: 502 };
+}
+
+const DIFFICULTY_WORDS: Record<string, number> = { easy: 1, medium: 2, hard: 3, epic: 4 };
+const WEEKDAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/**
+ * Parses chore suggestions written as "title | difficulty | schedule" lines into validated,
+ * plain-text data. Anything before a "CHORES:" marker is returned as the chat reply.
+ */
+export function parseChoreSuggestions(output: string, requireMarker: boolean): { reply: string; suggestions: ChoreSuggestion[] } {
+  const marker = output.search(/^\s*\**\s*chores\s*:?\**\s*$/im);
+  if (marker === -1 && requireMarker) return { reply: output.trim(), suggestions: [] };
+  const reply = marker === -1 ? "" : output.slice(0, marker).trim();
+  const body = marker === -1 ? output : output.slice(marker).replace(/^[^\n]*\n?/, "");
+  const seen = new Set<string>();
+  const suggestions: ChoreSuggestion[] = [];
+  for (const line of body.split(/\r?\n/)) {
+    if (!line.includes("|")) continue;
+    const [rawTitle, rawDifficulty = "", rawSchedule = ""] = line.split("|").map((p) => p.replace(/[*_`#]/g, "").trim());
+    const title = rawTitle.replace(/^\s*(?:[-•–]|\d+[.)]|\[\s?\])\s*/, "").trim();
+    if (title.length < 2 || title.length > 120 || seen.has(title.toLowerCase())) continue;
+    seen.add(title.toLowerCase());
+    const difficulty = DIFFICULTY_WORDS[rawDifficulty.toLowerCase().split(/\s/)[0]] ?? 2;
+    const schedule = rawSchedule.toLowerCase();
+    const day = WEEKDAY_NAMES.findIndex((d) => new RegExp(`\\b${d}`).test(schedule));
+    const recurrence = day >= 0 ? "weekly" : /daily|every ?day/.test(schedule) ? "daily" : "once";
+    suggestions.push({ title, difficulty, recurrence, weekday: day >= 0 ? day : null });
+    if (suggestions.length >= 6) break;
+  }
+  return { reply, suggestions };
 }
 
 /** Parses a model's list output into clean, short plain-text lines. */

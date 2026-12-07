@@ -120,6 +120,9 @@ export function catMood(m: Meters): "thriving" | "content" | "hungry" | "sad" | 
 }
 
 // Types shared between server and client.
+/** A chore proposed by the AI chat; validated on the server before reaching the browser. */
+export type ChoreSuggestion = { title: string; difficulty: number; recurrence: Recurrence; weekday: number | null };
+
 export type Chore = {
   id: string;
   parentId: string | null;
