@@ -322,7 +322,7 @@ function ChoreRow({ chore: saved, actions, onToggle: toggleChore, onEdit, subsOf
           {instant.burst > 0 && (
             <span key={instant.burst} aria-hidden className="pointer-events-none absolute inset-0">
               <span className="check-burst absolute inset-0 rounded-full border-2 border-emerald-400" />
-              <span className="coin-pop absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs font-black text-amber-600">+{chore.points}</span>
+              <span className="coin-pop absolute left-full top-0 ml-1 whitespace-nowrap rounded-full bg-amber-100 px-1.5 text-xs font-black text-amber-700 shadow-sm">+{chore.points}</span>
             </span>
           )}
           <button
