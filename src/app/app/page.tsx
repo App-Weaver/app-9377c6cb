@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import GuestApp from "@/components/GuestApp";
 import PurrApp from "@/components/PurrApp";
 import { getSessionUser } from "@/lib/auth/server";
 import { loadState } from "@/lib/state";
@@ -8,9 +8,10 @@ import type { AppState } from "@/lib/game";
 export const metadata = { title: "My cat — Purrductive" };
 
 async function AppLoader() {
-  // Verify the session on the server before loading any user data.
+  // Verify the session on the server before loading any account data.
+  // Without a session the game runs as a guest, saved only in this browser.
   const user = await getSessionUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) return <GuestApp />;
   let state: AppState | null = null;
   try {
     state = await loadState(user);

@@ -1,17 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth/client";
 import { catMood, type AppState } from "@/lib/game";
-import { api } from "./api";
+import { clearGuestData, GUEST_INTENT_KEY, readGuestData } from "@/lib/guest";
+import { api, setGuestMode } from "./api";
 import ChoreList from "./ChoreList";
 import ChatPanel from "./ChatPanel";
 import Habitat, { type HabitatEvent, type HabitatHandle } from "./Habitat";
 import Store from "./Store";
 
 export type Tab = "todo" | "habitat" | "chat" | "store";
-export type AiStatus = { state: "ok" | "disabled" | "quota" | "rate_limited" | "unavailable"; message?: string };
+export type AiStatus = { state: "ok" | "disabled" | "quota" | "signin" | "rate_limited" | "unavailable"; message?: string };
+
+export const GUEST_AI_STATUS: AiStatus = { state: "signin", message: "Create a free account or sign in to get AI help from your cat." };
+
+let guestImportStarted = false;
 
 export type Actions = {
   call: (path: string, method?: string, body?: unknown) => Promise<Record<string, unknown> | null>;
@@ -35,14 +41,16 @@ function reminderFor(state: AppState): string | null {
   return null;
 }
 
-export default function PurrApp({ initial }: { initial: AppState }) {
+export default function PurrApp({ initial, guest = false }: { initial: AppState; guest?: boolean }) {
+  setGuestMode(guest);
   const router = useRouter();
   const [state, setState] = useState<AppState>(initial);
   const [tab, setTab] = useState<Tab>("todo");
   const [leftTab, setLeftTab] = useState<"todo" | "chat">("todo");
   const [rightTab, setRightTab] = useState<"habitat" | "store">("habitat");
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [ai, setAi] = useState<AiStatus>({ state: "ok" });
+  const [ai, setAi] = useState<AiStatus>(guest ? GUEST_AI_STATUS : { state: "ok" });
+  const [guestNoticeHidden, setGuestNoticeHidden] = useState(false);
   const [notifyOn, setNotifyOn] = useState(false);
   const [dismissedReminder, setDismissedReminder] = useState(false);
   const toastId = useRef(0);
@@ -73,11 +81,33 @@ export default function PurrApp({ initial }: { initial: AppState }) {
     [toast],
   );
 
+  // After signing in: a brand-new account takes over the guest progress from this browser;
+  // an existing account keeps its own data and the browser copy is discarded.
+  useEffect(() => {
+    if (guest || guestImportStarted) return;
+    const data = readGuestData();
+    if (!data) return;
+    guestImportStarted = true;
+    if (localStorage.getItem(GUEST_INTENT_KEY) === "signin") {
+      clearGuestData();
+      return;
+    }
+    void api<{ imported: boolean }>("/api/guest/import", "POST", { data }).then((res) => {
+      guestImportStarted = false;
+      if (!res.ok && res.status === 0) return;
+      clearGuestData();
+      if (!res.ok) return;
+      if (res.state) setState(res.state);
+      if (res.imported) toast("Your cat and all your progress moved into your new account!", "success");
+    });
+  }, [guest, toast]);
+
   // Sync the user's timezone so daily chores reset at local midnight.
   useEffect(() => {
+    if (guest) return;
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (tz && tz !== initial.profile.timezone) void api("/api/profile", "PATCH", { timezone: tz }).then((r) => r.ok && r.state && setState(r.state));
-  }, [initial.profile.timezone]);
+  }, [guest, initial.profile.timezone]);
 
   // Periodically refresh meters (decay is computed on the server).
   useEffect(() => {
@@ -157,9 +187,28 @@ export default function PurrApp({ initial }: { initial: AppState }) {
           <button onClick={toggleNotifications} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={notifyOn ? "Turn off reminders" : "Turn on gentle reminders"} aria-label={notifyOn ? "Turn off reminders" : "Turn on reminders"}>
             {notifyOn ? "🔔" : "🔕"}
           </button>
-          <button onClick={signOut} className="rounded-full px-2.5 py-1 text-orange-900/70 hover:bg-orange-50">Sign out</button>
+          {guest ? (
+            <>
+              <Link href="/auth/sign-in" className="hidden rounded-full px-2.5 py-1 text-orange-900/70 hover:bg-orange-50 sm:inline">Sign in</Link>
+              <Link href="/auth/sign-up" className="rounded-full bg-accent px-3 py-1 text-white hover:bg-accent-dark">Save progress</Link>
+            </>
+          ) : (
+            <button onClick={signOut} className="rounded-full px-2.5 py-1 text-orange-900/70 hover:bg-orange-50">Sign out</button>
+          )}
         </div>
       </header>
+
+      {guest && !guestNoticeHidden && (
+        <div className="flex shrink-0 items-center gap-2 bg-violet-100/80 px-4 py-2 text-sm text-violet-950">
+          <span aria-hidden>💾</span>
+          <span className="flex-1">
+            You&apos;re playing as a guest, so progress is saved in this browser only.{" "}
+            <Link href="/auth/sign-up" className="font-bold underline">Create a free account</Link> to keep it, or{" "}
+            <Link href="/auth/sign-in" className="font-bold underline">sign in</Link>.
+          </span>
+          <button onClick={() => setGuestNoticeHidden(true)} className="font-bold text-violet-900/60 hover:text-violet-950" aria-label="Dismiss">✕</button>
+        </div>
+      )}
 
       {reminder && (
         <div className="flex shrink-0 items-center gap-2 bg-orange-100/80 px-4 py-2 text-sm text-orange-950">

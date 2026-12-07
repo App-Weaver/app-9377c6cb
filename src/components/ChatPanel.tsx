@@ -22,7 +22,7 @@ export default function ChatPanel({ catName, actions }: { catName: string; actio
   const [temp, setTemp] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const idRef = useRef(1);
-  const blocked = actions.ai.state === "disabled" || actions.ai.state === "quota";
+  const blocked = actions.ai.state === "disabled" || actions.ai.state === "quota" || actions.ai.state === "signin";
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
@@ -38,7 +38,7 @@ export default function ChatPanel({ catName, actions }: { catName: string; actio
     const res = await api<{ output: string }>("/api/ai", "POST", { mode: "motivate", text: msg });
     setBusy(false);
     if (!res.ok) {
-      if (res.aiState === "disabled" || res.aiState === "quota") {
+      if (res.aiState === "disabled" || res.aiState === "quota" || res.aiState === "signin") {
         actions.setAi({ state: res.aiState, message: res.error });
       } else {
         setTemp(res.error);
@@ -82,7 +82,7 @@ export default function ChatPanel({ catName, actions }: { catName: string; actio
 
       {blocked && (
         <div role="status" className="mx-4 mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
-          <p className="font-bold">{actions.ai.state === "quota" ? "😴 AI quota reached" : "🔒 AI help is turned off"}</p>
+          <p className="font-bold">{actions.ai.state === "quota" ? "😴 AI quota reached" : actions.ai.state === "signin" ? "🔑 AI help needs an account" : "🔒 AI help is turned off"}</p>
           <p>{actions.ai.message} Your chores, coins and cat still work as usual.</p>
         </div>
       )}

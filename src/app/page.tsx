@@ -18,7 +18,8 @@ async function HeroActions() {
 function GuestActions() {
   return (
     <div className="flex flex-wrap justify-center gap-3">
-      <Link href="/auth/sign-up" className="btn-primary px-6 py-3 text-base">Adopt a cat — it&apos;s free</Link>
+      <Link href="/app" className="btn-primary px-6 py-3 text-base">Start playing, no account needed</Link>
+      <Link href="/auth/sign-up" className="btn-ghost px-6 py-3 text-base">Create an account</Link>
       <Link href="/auth/sign-in" className="btn-ghost px-6 py-3 text-base">Sign in</Link>
     </div>
   );

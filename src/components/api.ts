@@ -1,12 +1,21 @@
 "use client";
 
 import type { AppState } from "@/lib/game";
+import { guestApi } from "@/lib/guest";
 
 export type ApiResult<T = Record<string, unknown>> =
   | ({ ok: true; state?: AppState } & T)
   | { ok: false; error: string; status: number; aiState?: string };
 
+let guestMode = false;
+
+/** In guest mode every app API call is handled in the browser (see lib/guest). */
+export function setGuestMode(on: boolean) {
+  guestMode = on;
+}
+
 export async function api<T = Record<string, unknown>>(path: string, method = "GET", body?: unknown): Promise<ApiResult<T>> {
+  if (guestMode) return guestApi(path, method, body) as ApiResult<T>;
   try {
     const res = await fetch(path, {
       method,

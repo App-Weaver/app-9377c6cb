@@ -2,8 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { authClient } from "@/lib/auth/client";
+import { GUEST_INTENT_KEY, hasGuestData, type GuestIntent } from "@/lib/guest";
+
+function setIntent(intent: GuestIntent) {
+  try {
+    localStorage.setItem(GUEST_INTENT_KEY, intent);
+  } catch {}
+}
 
 export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
@@ -12,11 +19,17 @@ export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"email" | "google" | null>(null);
+  const [guestProgress, setGuestProgress] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only storage after hydration
+    setGuestProgress(hasGuestData());
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setBusy("email");
+    setIntent(mode === "sign-up" ? "signup" : "signin");
     try {
       const res =
         mode === "sign-up"
@@ -38,6 +51,7 @@ export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   async function onGoogle() {
     setError(null);
     setBusy("google");
+    setIntent("social");
     try {
       const callbackURL = new URL("/app", window.location.origin).toString();
       const res = await authClient.signIn.social({ provider: "google", callbackURL });
@@ -59,6 +73,14 @@ export default function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
       <p className="mt-1 text-sm text-orange-900/70">
         {isSignUp ? "Create an account to start earning treats." : "Your cat missed you. Sign in to check on them."}
       </p>
+
+      {guestProgress && (
+        <p role="note" className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900 ring-1 ring-violet-200">
+          {isSignUp
+            ? "Your guest cat, chores, coins and items will move into your new account."
+            : "Signing in to an existing account loads that account. Guest progress from this browser will be discarded."}
+        </p>
+      )}
 
       <button type="button" onClick={onGoogle} disabled={busy !== null} className="btn-ghost mt-5 w-full py-2.5 ring-1 ring-orange-200">
         <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">

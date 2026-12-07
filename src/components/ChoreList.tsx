@@ -189,7 +189,7 @@ function ChoreDetails({ chore, subs, actions, onEdit, onToggle }: { chore: Chore
   const [suggestions, setSuggestions] = useState<string[] | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [loadingAi, setLoadingAi] = useState(false);
-  const aiBlocked = actions.ai.state === "disabled" || actions.ai.state === "quota";
+  const aiBlocked = actions.ai.state === "disabled" || actions.ai.state === "quota" || actions.ai.state === "signin";
 
   async function addSub(e: React.FormEvent) {
     e.preventDefault();
@@ -203,7 +203,7 @@ function ChoreDetails({ chore, subs, actions, onEdit, onToggle }: { chore: Chore
     const res = await api<{ subtasks: string[] }>("/api/ai", "POST", { mode: "breakdown", text: chore.title + (chore.notes ? ` (${chore.notes})` : "") });
     setLoadingAi(false);
     if (!res.ok) {
-      if (res.aiState === "disabled" || res.aiState === "quota") actions.setAi({ state: res.aiState, message: res.error });
+      if (res.aiState === "disabled" || res.aiState === "quota" || res.aiState === "signin") actions.setAi({ state: res.aiState, message: res.error });
       actions.toast(res.error, "error");
       return;
     }
