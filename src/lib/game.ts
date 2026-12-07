@@ -58,6 +58,15 @@ export const ACCESSORIES: Accessory[] = [
   { id: "crown", name: "Royal Crown", price: 200, emoji: "👑" },
 ];
 
+export const TOY_MAX_HEALTH = 100;
+export const TOY_HIT_DAMAGE = 20;
+export const MAX_HABITAT_TOYS = 3;
+
+/** Happiness gained each time the cat bats a toy; the toy's full value is spread across its lifetime. */
+export function toyHitHappiness(item: Consumable) {
+  return (item.effect.happiness ?? 0) / (TOY_MAX_HEALTH / TOY_HIT_DAMAGE);
+}
+
 export const FREE_COSMETICS = ["coat:ginger", "accessory:none"];
 
 export function clamp(n: number, min = 0, max = 100) {
@@ -114,7 +123,10 @@ export type Profile = {
   streak: number;
   completedToday: number;
   lastChoreAt: string | null;
+  bowl: string | null;
 };
+
+export type HabitatToy = { id: string; itemId: string; health: number };
 
 export type AppState = {
   user: { name: string | null; email: string | null };
@@ -122,4 +134,5 @@ export type AppState = {
   chores: Chore[];
   inventory: Record<string, number>;
   owned: string[];
+  toys: HabitatToy[];
 };

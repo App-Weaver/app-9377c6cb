@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getSessionUser, type SessionUser } from "@/lib/auth/server";
-import { decayMeters, type AppState, type Chore, type Profile } from "@/lib/game";
+import { decayMeters, type AppState, type Chore, type HabitatToy, type Profile } from "@/lib/game";
 
 type ProfileRow = {
   user_id: string;
@@ -16,6 +16,7 @@ type ProfileRow = {
   last_decay_at: string;
   last_chore_at: string | null;
   last_pet_at: string | null;
+  bowl_item: string | null;
   created_at: string;
 };
 
@@ -69,7 +70,7 @@ export async function syncProfile(userId: string): Promise<ProfileRow> {
 export async function loadState(user: SessionUser): Promise<AppState> {
   const sql = await db();
   const p = await syncProfile(user.id);
-  const [choreRows, invRows, ownedRows, statRows] = (await Promise.all([
+  const [choreRows, invRows, ownedRows, statRows, toyRows] = (await Promise.all([
     sql`
       SELECT id, parent_id, title, notes, difficulty, points, recurrence, created_at,
         CASE WHEN recurrence = 'daily'
@@ -91,7 +92,14 @@ export async function loadState(user: SessionUser): Promise<AppState> {
           WHERE grp = (SELECT grp FROM latest)
             AND (SELECT max(completed_on) FROM days) >= (SELECT d FROM today) - 1
         ), 0) AS streak`,
-  ])) as [Record<string, unknown>[], { item_id: string; quantity: number }[], { item_id: string }[], { completed_today: number; streak: number }[]];
+    sql`SELECT id, item_id, health FROM habitat_toys WHERE user_id = ${user.id} AND health > 0 ORDER BY created_at ASC`,
+  ])) as [
+    Record<string, unknown>[],
+    { item_id: string; quantity: number }[],
+    { item_id: string }[],
+    { completed_today: number; streak: number }[],
+    { id: string; item_id: string; health: number }[],
+  ];
 
   const chores: Chore[] = choreRows.map((r) => ({
     id: String(r.id),
@@ -117,7 +125,9 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     streak: statRows[0]?.streak ?? 0,
     completedToday: statRows[0]?.completed_today ?? 0,
     lastChoreAt: p.last_chore_at ? new Date(p.last_chore_at).toISOString() : null,
+    bowl: p.bowl_item ?? null,
   };
+  const toys: HabitatToy[] = toyRows.map((r) => ({ id: String(r.id), itemId: r.item_id, health: Number(r.health) }));
 
   return {
     user: { name: user.name, email: user.email },
@@ -125,6 +135,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     chores,
     inventory: Object.fromEntries(invRows.map((r) => [r.item_id, r.quantity])),
     owned: ownedRows.map((r) => r.item_id),
+    toys,
   };
 }
 

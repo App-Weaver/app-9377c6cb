@@ -57,4 +57,19 @@ export const migrations = [
       )`,
     ],
   },
+  {
+    id: "002_habitat_objects",
+    statements: [
+      `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bowl_item text`,
+      `CREATE TABLE IF NOT EXISTS habitat_toys (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id text NOT NULL,
+        item_id text NOT NULL,
+        health integer NOT NULL DEFAULT 100 CHECK (health BETWEEN 0 AND 100),
+        last_hit_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE INDEX IF NOT EXISTS habitat_toys_user_idx ON habitat_toys (user_id, created_at)`,
+    ],
+  },
 ];

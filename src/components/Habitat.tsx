@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { CONSUMABLES, type AppState } from "@/lib/game";
+import { CONSUMABLES, MAX_HABITAT_TOYS, TOY_MAX_HEALTH, type AppState } from "@/lib/game";
 import CatSprite, { type CatPose } from "./CatSprite";
 import type { Actions } from "./PurrApp";
 
@@ -17,6 +17,21 @@ type Props = {
 export type HabitatHandle = { trigger: (e: HabitatEvent) => void };
 
 type Floater = { id: number; emoji: string; x: number };
+type Poof = { id: string; emoji: string; x: number };
+
+const BOWL_X = 24;
+const TOY_MIN_X = 6;
+const TOY_MAX_X = 94;
+
+function defaultToyX(id: string) {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 35 + (h % 50);
+}
+
+function clampX(x: number, min = 8, max = 92) {
+  return Math.max(min, Math.min(max, x));
+}
 
 const MOOD_TEXT: Record<Props["mood"], string> = {
   thriving: "is thriving and full of zoomies!",
@@ -36,6 +51,9 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const [duration, setDuration] = useState(0);
   const [prop, setProp] = useState<string | null>(null);
   const [floaters, setFloaters] = useState<Floater[]>([]);
+  const [toyPos, setToyPos] = useState<Record<string, number>>({});
+  const [toySpin, setToySpin] = useState<Record<string, { n: number; dir: 1 | -1 }>>({});
+  const [poofs, setPoofs] = useState<Poof[]>([]);
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(p.catName);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -43,10 +61,23 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   const xRef = useRef(x);
   const floaterId = useRef(0);
   const moodRef = useRef(mood);
+  const toysRef = useRef(state.toys);
+  const toyPosRef = useRef(toyPos);
+  const bowlRef = useRef(p.bowl);
+  const eatingRef = useRef(false);
   useEffect(() => {
     moodRef.current = mood;
     xRef.current = x;
-  }, [mood, x]);
+    toysRef.current = state.toys;
+    toyPosRef.current = toyPos;
+    bowlRef.current = p.bowl;
+  }, [mood, x, state.toys, toyPos, p.bowl]);
+
+  const pxToPct = useCallback((px: number) => {
+    const w = sceneRef.current?.getBoundingClientRect().width || 600;
+    return (px / w) * 100;
+  }, []);
+  const toyX = useCallback((id: string) => toyPosRef.current[id] ?? defaultToyX(id), []);
 
   const currentX = useCallback(() => {
     const scene = sceneRef.current;
@@ -62,46 +93,6 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     timer.current = setTimeout(fn, ms);
   }, []);
 
-  const wander = useCallback(() => {
-    if (Date.now() < busyUntil.current) {
-      schedule(wander, busyUntil.current - Date.now() + 50);
-      return;
-    }
-    setProp(null);
-    const m = moodRef.current;
-    const r = Math.random();
-    const sleepy = m === "sick" || m === "sad";
-    if (r < (sleepy ? 0.3 : 0.5)) {
-      const from = xRef.current;
-      let to = 10 + Math.random() * 78;
-      if (Math.abs(to - from) < 12) to = from > 50 ? from - 25 : from + 25;
-      const ms = Math.abs(to - from) * (sleepy ? 140 : 85);
-      setFacing(to > from ? "right" : "left");
-      setPose("walk");
-      setDuration(ms);
-      setX(to);
-      schedule(() => { setPose("idle"); schedule(wander, 600 + Math.random() * 1200); }, ms);
-    } else if (r < 0.65) {
-      setPose("sit");
-      schedule(wander, 2500 + Math.random() * 2500);
-    } else if (r < (sleepy ? 0.95 : 0.8)) {
-      setPose("sleep");
-      schedule(wander, 5000 + Math.random() * 5000);
-    } else if (r < 0.9) {
-      setPose("groom");
-      schedule(wander, 2500 + Math.random() * 1500);
-    } else {
-      setPose("idle");
-      setFacing((f) => (f === "left" ? "right" : "left"));
-      schedule(wander, 1500 + Math.random() * 1500);
-    }
-  }, [schedule]);
-
-  useEffect(() => {
-    schedule(wander, 800);
-    return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [schedule, wander]);
-
   const float = useCallback((emoji: string, count = 3) => {
     const base = currentX();
     const items = Array.from({ length: count }, (_, i) => ({ id: ++floaterId.current, emoji, x: base + (i - (count - 1) / 2) * 5 }));
@@ -109,9 +100,151 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     setTimeout(() => setFloaters((f) => f.filter((x) => !items.some((i) => i.id === x.id))), 1700);
   }, [currentX]);
 
+  const walkTo = useCallback(
+    (target: number, then: () => void, speed = 85) => {
+      const from = xRef.current;
+      const to = clampX(target);
+      const ms = Math.max(150, Math.abs(to - from) * speed);
+      if (Math.abs(to - from) > 0.5) setFacing(to > from ? "right" : "left");
+      setPose("walk");
+      setDuration(ms);
+      setX(to);
+      xRef.current = to;
+      schedule(then, ms);
+    },
+    [schedule],
+  );
+
+  const hitToy = useCallback(
+    async (toyId: string) => {
+      const toy = toysRef.current.find((t) => t.id === toyId);
+      const res = await actions.call(`/api/toys/${toyId}/hit`, "POST");
+      if (res?.destroyed && toy) {
+        const emoji = CONSUMABLES.find((c) => c.id === toy.itemId)?.emoji ?? "🧸";
+        const poof = { id: toyId, emoji, x: toyPosRef.current[toyId] ?? defaultToyX(toyId) };
+        setPoofs((list) => [...list, poof]);
+        setTimeout(() => setPoofs((list) => list.filter((q) => q.id !== toyId)), 900);
+        actions.toast(`${p.catName} played the ${CONSUMABLES.find((c) => c.id === toy.itemId)?.name ?? "toy"} to pieces!`);
+      }
+    },
+    [actions, p.catName],
+  );
+
+  // The cat touches a toy and knocks it across the floor.
+  const kickToy = useCallback(
+    (toyId: string, dir: 1 | -1, after: () => void) => {
+      const from = toyX(toyId);
+      let to = from + dir * (12 + Math.random() * 16);
+      if (to > TOY_MAX_X) to = TOY_MAX_X - (to - TOY_MAX_X);
+      if (to < TOY_MIN_X) to = TOY_MIN_X + (TOY_MIN_X - to);
+      to = Math.max(TOY_MIN_X, Math.min(TOY_MAX_X, to));
+      setToyPos((pos) => ({ ...pos, [toyId]: to }));
+      toyPosRef.current = { ...toyPosRef.current, [toyId]: to };
+      setToySpin((sp) => ({ ...sp, [toyId]: { n: (sp[toyId]?.n ?? 0) + 1, dir } }));
+      setDuration(0);
+      setPose("play");
+      void hitToy(toyId);
+      schedule(after, 900);
+    },
+    [toyX, hitToy, schedule],
+  );
+
+  const wanderRef = useRef<() => void>(() => {});
+
+  // Walk up to a toy (stopping with a paw touching it) and bat it.
+  const chaseToy = useCallback(
+    (toyId: string) => {
+      const tx = toyX(toyId);
+      const dir: 1 | -1 = tx >= xRef.current ? 1 : -1;
+      const contact = tx - dir * pxToPct(48);
+      walkTo(contact, () => {
+        if (!toysRef.current.some((t) => t.id === toyId)) return wanderRef.current();
+        setFacing(dir === 1 ? "right" : "left");
+        kickToy(toyId, dir, () => { setPose("idle"); schedule(wanderRef.current, 700 + Math.random() * 900); });
+      });
+    },
+    [toyX, pxToPct, walkTo, kickToy, schedule],
+  );
+
+  const goEat = useCallback(() => {
+    eatingRef.current = true;
+    const spot = BOWL_X + pxToPct(42);
+    walkTo(spot, () => {
+      setFacing("left");
+      setDuration(0);
+      setPose("eat");
+      busyUntil.current = Date.now() + 2800;
+      schedule(async () => {
+        const res = await actions.call("/api/cat/eat", "POST");
+        eatingRef.current = false;
+        setPose("idle");
+        if (res?.ate) {
+          const food = CONSUMABLES.find((c) => c.id === res.ate);
+          float("😋", 3);
+          actions.toast(`${p.catName} finished the ${food?.name ?? "food"}. The bowl is empty.`, "success");
+        }
+        schedule(wanderRef.current, 900);
+      }, 2800);
+    });
+  }, [actions, p.catName, pxToPct, walkTo, schedule, float]);
+
+  const wander = useCallback(() => {
+    if (Date.now() < busyUntil.current) {
+      schedule(wander, busyUntil.current - Date.now() + 50);
+      return;
+    }
+    setProp(null);
+    if (bowlRef.current && !eatingRef.current) return goEat();
+    const toys = toysRef.current;
+    const m = moodRef.current;
+    const r = Math.random();
+    const sleepy = m === "sick" || m === "sad";
+    if (toys.length > 0 && r < (sleepy ? 0.15 : 0.35)) {
+      return chaseToy(toys[Math.floor(Math.random() * toys.length)].id);
+    }
+    if (r < (sleepy ? 0.3 : 0.55)) {
+      const from = xRef.current;
+      let to = 10 + Math.random() * 78;
+      if (Math.abs(to - from) < 12) to = from > 50 ? from - 25 : from + 25;
+      const dir: 1 | -1 = to > from ? 1 : -1;
+      // Any toy in the way gets bumped when the cat reaches it.
+      const reach = pxToPct(48);
+      const blocker = toys
+        .map((t) => ({ id: t.id, x: toyX(t.id) }))
+        .filter((t) => (t.x - from) * dir > reach * 0.6 && (t.x - to) * dir < reach)
+        .sort((a, b) => (a.x - b.x) * dir)[0];
+      if (blocker) return chaseToy(blocker.id);
+      walkTo(to, () => { setPose("idle"); schedule(wander, 600 + Math.random() * 1200); }, sleepy ? 140 : 85);
+    } else if (r < 0.68) {
+      setPose("sit");
+      schedule(wander, 2500 + Math.random() * 2500);
+    } else if (r < (sleepy ? 0.95 : 0.82)) {
+      setPose("sleep");
+      schedule(wander, 5000 + Math.random() * 5000);
+    } else if (r < 0.92) {
+      setPose("groom");
+      schedule(wander, 2500 + Math.random() * 1500);
+    } else {
+      setPose("idle");
+      setFacing((f) => (f === "left" ? "right" : "left"));
+      schedule(wander, 1500 + Math.random() * 1500);
+    }
+  }, [schedule, goEat, chaseToy, pxToPct, toyX, walkTo]);
+
+  useEffect(() => {
+    wanderRef.current = wander;
+  }, [wander]);
+
+  useEffect(() => {
+    schedule(wander, 800);
+    return () => { if (timer.current) clearTimeout(timer.current); };
+  }, [schedule, wander]);
+
+
   const react = useCallback(
     (nextPose: CatPose, ms: number, opts?: { emoji?: string; prop?: string | null }) => {
       const here = currentX();
+      eatingRef.current = false;
       setDuration(0);
       setX(here);
       setPose(nextPose);
@@ -162,12 +295,52 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   async function giveItem(itemId: string) {
     const item = CONSUMABLES.find((c) => c.id === itemId);
     if (!item) return;
+    if (item.kind === "food" && p.bowl) {
+      actions.toast(`The bowl is already full. ${p.catName} will eat it soon!`);
+      return;
+    }
     const res = await actions.call("/api/items/use", "POST", { itemId });
     if (!res) return;
-    if (item.kind === "food") react("eat", 2600, { prop: item.emoji, emoji: "😋" });
-    else if (item.kind === "toy") react("play", 2600, { prop: item.emoji, emoji: "🎉" });
-    else react("purr", 2200, { emoji: "✨" });
-    actions.toast(`${p.catName} enjoyed the ${item.name}!`, "success");
+    if (item.kind === "food") {
+      bowlRef.current = itemId;
+      actions.toast(`You filled the bowl with ${item.name}.`, "success");
+      if (!eatingRef.current) {
+        busyUntil.current = 0;
+        schedule(wander, 500);
+      }
+    } else if (item.kind === "toy") {
+      const toyId = typeof res.toyId === "string" ? res.toyId : null;
+      actions.toast(`You tossed a ${item.name} into the habitat!`, "success");
+      if (toyId && !eatingRef.current) {
+        busyUntil.current = 0;
+        schedule(() => chaseToy(toyId), 600);
+      }
+    } else {
+      react("purr", 2200, { emoji: "✨" });
+      actions.toast(`${p.catName} enjoyed the ${item.name}!`, "success");
+    }
+  }
+
+  function onBowlTap() {
+    if (p.bowl) {
+      actions.toast(`The bowl is full of ${CONSUMABLES.find((c) => c.id === p.bowl)?.name ?? "food"}.`);
+      return;
+    }
+    const food = CONSUMABLES.filter((c) => c.kind === "food" && (state.inventory[c.id] ?? 0) > 0)[0];
+    if (food) void giveItem(food.id);
+    else actions.toast("The bowl is empty. Buy food in the Store to fill it.");
+  }
+
+  // Tapping a toy flicks it across the room; the cat chases it.
+  function onToyTap(toyId: string) {
+    if (eatingRef.current) return;
+    const from = toyX(toyId);
+    const to = from > 50 ? 8 + Math.random() * 30 : 62 + Math.random() * 30;
+    setToyPos((pos) => ({ ...pos, [toyId]: to }));
+    toyPosRef.current = { ...toyPosRef.current, [toyId]: to };
+    setToySpin((sp) => ({ ...sp, [toyId]: { n: (sp[toyId]?.n ?? 0) + 1, dir: to > from ? 1 : -1 } }));
+    busyUntil.current = 0;
+    schedule(() => chaseToy(toyId), 650);
   }
 
   async function saveName(e: React.FormEvent) {
@@ -179,6 +352,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   }
 
   const owned = CONSUMABLES.filter((c) => (state.inventory[c.id] ?? 0) > 0);
+  const bowlItem = CONSUMABLES.find((c) => c.id === p.bowl) ?? null;
+  const toysFull = state.toys.length >= MAX_HABITAT_TOYS;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
@@ -215,7 +390,59 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         {/* furniture */}
         <div className="absolute bottom-[24%] right-[5%] text-5xl" aria-hidden>🪴</div>
         <div className="absolute bottom-[8%] left-[4%] h-8 w-24 rounded-[50%] bg-violet-400 shadow-md ring-4 ring-violet-300" aria-hidden />
-        {owned.some((c) => c.kind === "toy") && <div className="absolute bottom-[10%] right-[22%] text-2xl" aria-hidden>{owned.find((c) => c.kind === "toy")?.emoji}</div>}
+
+        {/* food bowl: always present, filled when you feed the cat */}
+        <button
+          type="button"
+          onClick={onBowlTap}
+          className="absolute bottom-[7%] z-[5] -translate-x-1/2"
+          style={{ left: `${BOWL_X}%` }}
+          aria-label={bowlItem ? `Food bowl with ${bowlItem.name}` : "Empty food bowl"}
+          title={bowlItem ? bowlItem.name : "Empty bowl — tap to fill"}
+        >
+          <span className="relative block h-7 w-16">
+            {bowlItem && (
+              <span className="bowl-fill absolute -top-4 left-1/2 -translate-x-1/2 text-2xl leading-none" key={bowlItem.id}>
+                {bowlItem.emoji}
+              </span>
+            )}
+            <span className={`absolute inset-x-0 top-0 h-2.5 rounded-[50%] ${bowlItem ? "bg-amber-700" : "bg-sky-900/40"} ring-2 ring-sky-600`} />
+            <span className="absolute inset-x-1 bottom-0 top-1 rounded-b-[2rem] bg-gradient-to-b from-sky-400 to-sky-600 shadow-md" />
+            <span className="absolute inset-x-3 top-3.5 text-center text-[9px] font-black tracking-wider text-white/90">MEOW</span>
+          </span>
+        </button>
+
+        {/* toys the cat can bat around */}
+        {state.toys.map((t) => {
+          const item = CONSUMABLES.find((c) => c.id === t.itemId);
+          const spin = toySpin[t.id];
+          const pct = Math.max(0, Math.min(100, (t.health / TOY_MAX_HEALTH) * 100));
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onToyTap(t.id)}
+              className="toy absolute bottom-[9%] z-[6] -translate-x-1/2"
+              style={{ left: `${toyPos[t.id] ?? defaultToyX(t.id)}%` }}
+              aria-label={`${item?.name ?? "Toy"}, ${t.health}% left. Tap to toss it.`}
+            >
+              <span className="mx-auto mb-1 block h-1.5 w-10 overflow-hidden rounded-full bg-black/15" role="meter" aria-label="Toy health" aria-valuemin={0} aria-valuemax={TOY_MAX_HEALTH} aria-valuenow={t.health}>
+                <span className={`block h-full rounded-full transition-all duration-500 ${pct > 50 ? "bg-emerald-500" : pct > 25 ? "bg-amber-400" : "bg-rose-500"}`} style={{ width: `${pct}%` }} />
+              </span>
+              <span
+                key={spin?.n ?? 0}
+                className={`block text-3xl leading-none ${spin ? (spin.dir === 1 ? "toy-roll-right" : "toy-roll-left") : ""}`}
+              >
+                {item?.emoji ?? "🧸"}
+              </span>
+            </button>
+          );
+        })}
+        {poofs.map((q) => (
+          <span key={q.id} className="toy-poof pointer-events-none absolute bottom-[9%] z-[6] -translate-x-1/2 text-3xl" style={{ left: `${q.x}%` }} aria-hidden>
+            {q.emoji}
+          </span>
+        ))}
 
         {/* the cat */}
         <div
@@ -242,7 +469,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {f.emoji}
           </span>
         ))}
-        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Tap to pet · swipe to roll over</p>
+        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Tap to pet · swipe to roll over · tap a toy to toss it</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2">
@@ -261,8 +488,15 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         ) : (
           <div className="flex flex-wrap gap-2">
             {owned.map((c) => (
-              <button key={c.id} onClick={() => giveItem(c.id)} className="flex items-center gap-1.5 rounded-xl bg-orange-50 px-3 py-2 text-sm font-bold ring-1 ring-orange-200 hover:bg-orange-100 active:scale-95">
+              <button
+                key={c.id}
+                onClick={() => giveItem(c.id)}
+                disabled={(c.kind === "food" && !!p.bowl) || (c.kind === "toy" && toysFull)}
+                title={c.kind === "food" && p.bowl ? "The bowl is already full" : c.kind === "toy" && toysFull ? `Up to ${MAX_HABITAT_TOYS} toys at a time` : undefined}
+                className="flex items-center gap-1.5 rounded-xl bg-orange-50 px-3 py-2 text-sm font-bold ring-1 ring-orange-200 hover:bg-orange-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+              >
                 <span className="text-xl">{c.emoji}</span> {c.name} <span className="rounded-full bg-white px-1.5 text-xs">×{state.inventory[c.id]}</span>
+                {c.kind === "food" && <span className="text-[10px] font-semibold text-orange-900/50">{p.bowl ? "bowl full" : "fill bowl"}</span>}
               </button>
             ))}
           </div>
