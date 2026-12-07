@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { db } from "@/lib/db";
+import { notifyLastHouseholdChore } from "@/lib/push";
 import { addEvent, choreDone, choreRows, loadHousehold, maybeAllDoneBonus, requireMembership, userToday } from "@/lib/household";
 import { HttpError, isUuid, withUser } from "@/lib/state";
 
@@ -23,10 +25,11 @@ export const POST = withUser(async (user, _request, params) => {
   if (done.length === 0) return { earned: 0, household: await loadHousehold(user.id) };
   const points = Number(done[0].points);
   await sql`
-    UPDATE profiles SET coins = coins + ${points}, happiness = LEAST(100, happiness + 2 + ${points} / 10.0), last_chore_at = now()
+    UPDATE profiles SET coins = coins + ${points}, xp = xp + ${points}, happiness = LEAST(100, happiness + 2 + ${points} / 10.0), last_chore_at = now()
     WHERE user_id = ${user.id}`;
   await addEvent(sql, householdId, user.id, "complete", today, chore.title, points, params.id);
   const bonusTo = await maybeAllDoneBonus(sql, householdId, today);
+  after(() => notifyLastHouseholdChore(householdId, user.id, today));
   return { earned: points, allDoneBonus: bonusTo.includes(user.id), household: await loadHousehold(user.id) };
 });
 
@@ -44,7 +47,7 @@ export const DELETE = withUser(async (user, _request, params) => {
     UPDATE household_chores SET completed_at = NULL, last_completed_on = NULL, completed_by = NULL
     WHERE id = ${params.id} AND household_id = ${householdId} AND completed_by = ${user.id} RETURNING points`;
   if (undone.length) {
-    await sql`UPDATE profiles SET coins = GREATEST(0, coins - ${Number(undone[0].points)}) WHERE user_id = ${user.id}`;
+    await sql`UPDATE profiles SET coins = GREATEST(0, coins - ${Number(undone[0].points)}), xp = GREATEST(0, xp - ${Number(undone[0].points)}) WHERE user_id = ${user.id}`;
     await sql`
       DELETE FROM household_events WHERE id = (
         SELECT id FROM household_events WHERE household_id = ${householdId} AND user_id = ${user.id} AND kind = 'complete' AND chore_id = ${params.id}

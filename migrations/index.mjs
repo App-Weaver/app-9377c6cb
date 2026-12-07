@@ -209,4 +209,42 @@ export const migrations = [
       )`,
     ],
   },
+  {
+    id: "012_levels_push",
+    statements: [
+      `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS xp integer NOT NULL DEFAULT 0`,
+      // Existing cats start from the XP their past chores would have earned.
+      `UPDATE profiles p SET xp = COALESCE((SELECT sum(c.coins) FROM completions c WHERE c.user_id = p.user_id), 0) WHERE xp = 0`,
+      `CREATE TABLE IF NOT EXISTS push_subscriptions (
+        endpoint text PRIMARY KEY,
+        user_id text NOT NULL,
+        p256dh text NOT NULL,
+        auth text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`,
+      `CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions (user_id)`,
+      `CREATE TABLE IF NOT EXISTS push_settings (
+        user_id text PRIMARY KEY,
+        enabled boolean NOT NULL DEFAULT false,
+        hungry boolean NOT NULL DEFAULT true,
+        weekly boolean NOT NULL DEFAULT true,
+        household boolean NOT NULL DEFAULT true,
+        quiet_start smallint NOT NULL DEFAULT 22 CHECK (quiet_start BETWEEN 0 AND 23),
+        quiet_end smallint NOT NULL DEFAULT 8 CHECK (quiet_end BETWEEN 0 AND 23),
+        daily_limit smallint NOT NULL DEFAULT 2 CHECK (daily_limit BETWEEN 1 AND 5)
+      )`,
+      `CREATE TABLE IF NOT EXISTS push_log (
+        user_id text NOT NULL,
+        day date NOT NULL,
+        kind text NOT NULL,
+        sent_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, day, kind)
+      )`,
+      `CREATE TABLE IF NOT EXISTS app_kv (
+        key text PRIMARY KEY,
+        value text NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+    ],
+  },
 ];

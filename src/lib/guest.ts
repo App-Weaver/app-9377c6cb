@@ -5,7 +5,7 @@ import {
   FIXTURES, SUBTASK_POINTS, TOY_MAX_HEALTH, findCosmetic, toyHitDamage, clamp, clampFixture, decayMeters, normalizeLayout,
   pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence, ACHIEVEMENTS, HUNGRY_BELOW, earnedAchievements, wellFedDays, type AchievementStats,
-  type HistoryData,
+  type HistoryData, XP_FEED, XP_PLAY,
 } from "./game";
 
 export const GUEST_STORAGE_KEY = "purr-guest-v1";
@@ -52,6 +52,7 @@ export type GuestData = {
     lastBonusOn?: string | null;
     lastHungryAt?: number | null;
     stacksFinished?: number;
+    xp?: number;
     /** Per-day lowest and latest fullness, for the history chart. */
     meterDays?: Record<string, { min: number; last: number }>;
     createdAt: number;
@@ -258,6 +259,7 @@ export function toAppState(data: GuestData): AppState {
       bowl: p.bowl,
       layout: normalizeLayout(p.layout),
       choreSort: normalizeChoreSort(p.choreSort),
+      xp: Math.max(0, Math.round(p.xp ?? 0)),
     },
     chores,
     inventory: Object.fromEntries(Object.entries(data.inventory).filter(([, q]) => q > 0)),
@@ -473,6 +475,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       c.lastCompletedOn = on;
       data.completions.push({ choreId: c.id, coins: c.points, on, at: now });
       data.profile.coins += c.points;
+      data.profile.xp = (data.profile.xp ?? 0) + c.points;
       data.profile.happiness = Math.min(100, data.profile.happiness + 2 + c.points / 10);
       data.profile.lastChoreAt = now;
       if (c.stackId && stackMembers(data, c.stackId).every((m) => isDone(m, on))) data.profile.stacksFinished = (data.profile.stacksFinished ?? 0) + 1;
@@ -497,6 +500,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
         }
       }
       data.profile.coins = Math.max(0, data.profile.coins - c.points);
+      data.profile.xp = Math.max(0, (data.profile.xp ?? 0) - c.points);
       return null;
     },
   },
@@ -618,6 +622,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       p.fullness = clamp(p.fullness + (item.effect.fullness ?? 0));
       p.happiness = clamp(p.happiness + (item.effect.happiness ?? 0));
       p.health = clamp(p.health + (item.effect.health ?? 0));
+      p.xp = (p.xp ?? 0) + XP_FEED;
       recordFullness(data);
       return { ate: item.id };
     },
@@ -645,6 +650,7 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       toy.health = Math.max(0, toy.health - (item ? toyHitDamage(item) : TOY_MAX_HEALTH));
       toy.lastHitAt = now;
       if (item) data.profile.happiness = Math.min(100, data.profile.happiness + toyHitHappiness(item));
+      data.profile.xp = (data.profile.xp ?? 0) + XP_PLAY;
       if (toy.health <= 0) data.toys = data.toys.filter((t) => t.id !== id);
       return { hit: true, health: toy.health, destroyed: toy.health <= 0 };
     },
@@ -703,6 +709,13 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
     pattern: /^\/api\/household(\/.*)?$/,
     run: () => {
       throw new GuestError(401, "Create a free account or sign in to share a household.");
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/chores\/parse$/,
+    run: () => {
+      throw Object.assign(new GuestError(401, "Quick add uses AI, which needs a free account. Fill in the details below instead."), { aiState: "signin" });
     },
   },
   {

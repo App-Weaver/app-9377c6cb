@@ -22,6 +22,7 @@ type ProfileRow = {
   layout: unknown;
   chore_sort: unknown;
   stacks_finished: number;
+  xp: number;
   last_hungry_at: string | null;
   created_at: string;
 };
@@ -170,6 +171,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     bowl: p.bowl_item ?? null,
     layout: normalizeLayout(p.layout),
     choreSort: normalizeChoreSort(p.chore_sort),
+    xp: Number(p.xp ?? 0),
   };
   const stats: AchievementStats = {
     streak: profile.streak,

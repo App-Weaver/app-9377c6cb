@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth/client";
-import { catMood, type AppState } from "@/lib/game";
+import { catMood, levelInfo, type AppState } from "@/lib/game";
 import { clearGuestData, GUEST_INTENT_KEY, readGuestData } from "@/lib/guest";
 import { api, setGuestMode } from "./api";
 import ChoreList from "./ChoreList";
@@ -13,6 +13,7 @@ import { dismissChristmasBanner, useChristmas } from "./christmas";
 import Habitat, { type HabitatEvent, type HabitatHandle } from "./Habitat";
 import HouseholdPanel from "./HouseholdPanel";
 import ProgressPanel from "./ProgressPanel";
+import ReminderMenu from "./ReminderMenu";
 import Store from "./Store";
 import { sfx, toggleSound, unlockAudio, useSoundOn } from "./sound";
 
@@ -89,10 +90,21 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
         toast(res.error, "error");
         return null;
       }
-      if (res.state) setState(res.state);
+      if (res.state) {
+        const before = levelInfo(stateRef.current.profile.xp ?? 0);
+        const after = levelInfo(res.state.profile.xp ?? 0);
+        setState(res.state);
+        if (after.level > before.level) {
+          const name = res.state.profile.catName;
+          const grew = after.stage.id !== before.stage.id;
+          const trick = after.tricks.find((t) => t.level === after.level);
+          catEvent({ type: "levelup", level: after.level, text: grew ? `${name} grew into a ${after.stage.name.toLowerCase()}!` : `Level ${after.level}!` });
+          toast(`${name} reached level ${after.level}!${trick ? ` New trick: ${trick.name}.` : ""}${grew ? ` Look how big ${name} is now.` : ""}`, "success");
+        }
+      }
       return res as Record<string, unknown>;
     },
-    [toast],
+    [toast, catEvent],
   );
 
   // Collects the once-a-day login bonus (a no-op if already collected today). Also syncs the
@@ -146,7 +158,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   }, []);
 
   useEffect(() => {
-    if (!notifyOn) return;
+    if (!notifyOn || !guest) return;
     const t = setInterval(async () => {
       if (document.visibilityState === "visible") return;
       const msg = reminderFor(stateRef.current);
@@ -160,7 +172,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
       } catch {}
     }, 10 * 60 * 1000);
     return () => clearInterval(t);
-  }, [notifyOn]);
+  }, [notifyOn, guest]);
 
   async function toggleNotifications() {
     if (typeof Notification === "undefined") {
@@ -215,7 +227,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
         </div>
       )}
 
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-orange-100 bg-white/80 px-4 py-2.5 backdrop-blur">
+      <header className="relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-orange-100 bg-white/80 px-4 py-2.5 backdrop-blur">
         <div className="flex items-center gap-2">
           <span className="text-lg font-black text-accent-dark">🐾 Purrductive</span>
         </div>
@@ -225,9 +237,13 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
           <button onClick={toggleSound} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={soundOn ? "Mute sounds" : "Turn sounds on"} aria-label={soundOn ? "Mute sounds" : "Turn sounds on"} aria-pressed={soundOn}>
             {soundOn ? "🔊" : "🔇"}
           </button>
-          <button onClick={toggleNotifications} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={notifyOn ? "Turn off reminders" : "Turn on gentle reminders"} aria-label={notifyOn ? "Turn off reminders" : "Turn on reminders"}>
-            {notifyOn ? "🔔" : "🔕"}
-          </button>
+          {guest ? (
+            <button onClick={toggleNotifications} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={notifyOn ? "Turn off reminders" : "Turn on gentle reminders"} aria-label={notifyOn ? "Turn off reminders" : "Turn on reminders"}>
+              {notifyOn ? "🔔" : "🔕"}
+            </button>
+          ) : (
+            <ReminderMenu catName={state.profile.catName} toast={toast} />
+          )}
           {guest ? (
             <>
               <Link href="/auth/sign-in" className="hidden rounded-full px-2.5 py-1 text-orange-900/70 hover:bg-orange-50 sm:inline">Sign in</Link>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { DIFFICULTIES, PRIORITIES, WEEKDAYS, type AppState, type Chore, type ChoreCategory, type Recurrence } from "@/lib/game";
+import { DIFFICULTIES, PRIORITIES, WEEKDAYS, type AppState, type Chore, type ChoreCategory, type Recurrence, type ChoreSuggestion } from "@/lib/game";
 import { api } from "./api";
 import type { Actions } from "./PurrApp";
 
@@ -49,6 +49,7 @@ function sortUnits(units: Unit[], mode: "priority" | "custom", weekly: boolean) 
 export default function ChoreList({ state, actions }: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Chore | null>(null);
+  const [quick, setQuick] = useState<{ draft: ChoreSuggestion; notice: DraftNotice; n: number } | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const top = state.chores.filter((c) => !c.parentId);
@@ -128,10 +129,14 @@ export default function ChoreList({ state, actions }: Props) {
               {weeklyDueToday > 0 && ` · ${weeklyDueToday} weekly due`}
             </p>
           </div>
-          <button className="btn-primary" onClick={() => { setAdding((a) => !a); setEditing(null); }}>
+          <button className="btn-primary" onClick={() => { setAdding((a) => !a); setEditing(null); setQuick(null); }}>
             {adding ? "Close" : "+ Add chore"}
           </button>
         </div>
+        {!adding && !editing && !quick && (
+          <QuickAdd actions={actions} onDraft={(d, notice) => setQuick((q) => ({ draft: d, notice, n: (q?.n ?? 0) + 1 }))} />
+        )}
+        {quick && <ChoreForm key={`quick-${quick.n}`} actions={actions} all={top} draft={quick.draft} notice={quick.notice} onDone={() => setQuick(null)} />}
         {adding && <ChoreForm actions={actions} all={top} onDone={() => setAdding(false)} />}
         {editing && <ChoreForm key={editing.id} actions={actions} all={top} chore={editing} onDone={() => setEditing(null)} />}
       </div>
@@ -490,7 +495,70 @@ function ChoreDetails({ chore, subs, actions, onEdit, onToggle }: { chore: Chore
   );
 }
 
-function ChoreForm({ actions, all, chore, onDone }: { actions: Actions; all: Chore[]; chore?: Chore; onDone: () => void }) {
+type DraftNotice = { tone: "ai" | "fallback"; title: string; text: string };
+
+/** Type a sentence; the server-side AI fills in a chore draft for you to review. */
+function QuickAdd({ actions, onDraft }: { actions: Actions; onDraft: (draft: ChoreSuggestion, notice: DraftNotice) => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const blocked = actions.ai.state === "disabled" || actions.ai.state === "quota" || actions.ai.state === "signin";
+
+  function fallback(title: string, message: string) {
+    onDraft({ title: text.trim().slice(0, 120), difficulty: 2, recurrence: "once", weekday: null }, { tone: "fallback", title, text: message });
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const sentence = text.trim();
+    if (!sentence || busy) return;
+    if (blocked) {
+      fallback(blockedTitle(actions.ai.state), `${actions.ai.message ?? ""} Fill in the details below.`.trim());
+      setText("");
+      return;
+    }
+    setBusy(true);
+    const res = await api<{ suggestion: ChoreSuggestion }>("/api/chores/parse", "POST", { text: sentence });
+    setBusy(false);
+    if (res.ok) {
+      onDraft(res.suggestion, { tone: "ai", title: "Filled in from your sentence", text: "Check the details and change anything that's off, then save." });
+    } else {
+      const state = res.aiState;
+      if (state === "disabled" || state === "quota" || state === "signin") actions.setAi({ state, message: res.error });
+      fallback(blockedTitle(state), state === "error" || !state ? `${res.error}` : `${res.error} Fill in the details below.`);
+    }
+    setText("");
+  }
+
+  return (
+    <form onSubmit={submit} className={`quick-add card flex items-center gap-2 p-2 ${busy ? "quick-add-busy" : ""}`} aria-busy={busy}>
+      <span aria-hidden className="pl-1 text-lg">✨</span>
+      <label className="sr-only" htmlFor="quick-add">Quick add a chore by typing a sentence</label>
+      <input
+        id="quick-add"
+        className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-sm font-semibold text-orange-950 outline-none placeholder:text-orange-900/40"
+        placeholder={blocked ? "Quick add: type a chore to start the form" : "Quick add: “vacuum the stairs every Tuesday, it's hard”"}
+        value={text}
+        maxLength={300}
+        disabled={busy}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="btn-primary shrink-0 px-3 py-1.5 text-sm transition active:scale-95" disabled={busy || !text.trim()}>
+        {busy ? "Reading…" : "Fill in"}
+      </button>
+    </form>
+  );
+}
+
+function blockedTitle(state?: string) {
+  if (state === "quota") return "AI quota reached";
+  if (state === "rate_limited") return "AI is busy right now";
+  if (state === "unavailable") return "AI is unavailable right now";
+  if (state === "signin") return "Quick add needs an account";
+  if (state === "disabled") return "AI help is turned off";
+  return "Couldn't fill this in";
+}
+
+function ChoreForm({ actions, all, chore, draft, notice, onDone }: { actions: Actions; all: Chore[]; chore?: Chore; draft?: ChoreSuggestion; notice?: DraftNotice; onDone: () => void }) {
   const prevInStack = chore?.stackId
     ? all.filter((c) => c.stackId === chore.stackId && (c.stackPos ?? 0) < (chore.stackPos ?? 0)).sort((a, b) => (b.stackPos ?? 0) - (a.stackPos ?? 0))[0]
     : undefined;
@@ -499,11 +567,11 @@ function ChoreForm({ actions, all, chore, onDone }: { actions: Actions; all: Cho
   const [after, setAfter] = useState(initialAfter);
   const afterOptions = all.filter((c) => c.id !== chore?.id && !(c.recurrence === "once" && c.done && c.stackId !== chore?.stackId));
   const inStack = Boolean(after) || Boolean(chore?.stackId);
-  const [title, setTitle] = useState(chore?.title ?? "");
+  const [title, setTitle] = useState(chore?.title ?? draft?.title ?? "");
   const [notes, setNotes] = useState(chore?.notes ?? "");
-  const [difficulty, setDifficulty] = useState(chore?.difficulty ?? 2);
-  const [recurrence, setRecurrence] = useState<Recurrence>(chore?.recurrence ?? "once");
-  const [weekday, setWeekday] = useState<number>(chore?.weekday ?? new Date().getDay());
+  const [difficulty, setDifficulty] = useState(chore?.difficulty ?? draft?.difficulty ?? 2);
+  const [recurrence, setRecurrence] = useState<Recurrence>(chore?.recurrence ?? draft?.recurrence ?? "once");
+  const [weekday, setWeekday] = useState<number>(chore?.weekday ?? draft?.weekday ?? new Date().getDay());
   const [busy, setBusy] = useState(false);
   const isSub = Boolean(chore?.parentId);
 
@@ -522,8 +590,14 @@ function ChoreForm({ actions, all, chore, onDone }: { actions: Actions; all: Cho
 
   return (
     <form onSubmit={submit} className="card pop-in space-y-3 p-4">
-      <p className="font-extrabold">{chore ? "Edit chore" : "New chore"}</p>
-      <input className="input" placeholder="e.g. Fold the laundry pile on the couch" value={title} maxLength={120} required autoFocus onChange={(e) => setTitle(e.target.value)} />
+      <p className="font-extrabold">{chore ? "Edit chore" : draft ? "Review your chore" : "New chore"}</p>
+      {notice && (
+        <div role="status" className={`fade-up rounded-xl px-3 py-2 text-sm ${notice.tone === "ai" ? "bg-violet-50 text-violet-900" : "bg-amber-50 text-amber-900"}`}>
+          <p className="font-bold">{notice.tone === "ai" ? "✨ " : notice.title === "AI quota reached" ? "😴 " : "🔒 "}{notice.title}</p>
+          <p>{notice.text}</p>
+        </div>
+      )}
+      <input className={`input ${notice?.tone === "ai" ? "draft-filled" : ""}`} placeholder="e.g. Fold the laundry pile on the couch" value={title} maxLength={120} required autoFocus onChange={(e) => setTitle(e.target.value)} />
       {!isSub && (
         <>
           <div>

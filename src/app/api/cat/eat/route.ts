@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { CONSUMABLES } from "@/lib/game";
+import { CONSUMABLES, XP_FEED } from "@/lib/game";
 import { recordFullness, withUser } from "@/lib/state";
 
 /** The cat eats whatever is in its bowl; the empty bowl is then cleared away. */
@@ -15,6 +15,7 @@ export const POST = withUser(async (user) => {
   const rows = await sql`
     UPDATE profiles SET
       bowl_item = NULL,
+      xp = xp + ${XP_FEED},
       fullness = LEAST(100, fullness + ${fullness}),
       happiness = LEAST(100, happiness + ${happiness}),
       health = LEAST(100, health + ${health})

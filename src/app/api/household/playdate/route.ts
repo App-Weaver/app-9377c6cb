@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { PLAYDATE_HAPPINESS } from "@/lib/game";
+import { PLAYDATE_HAPPINESS, XP_PLAYDATE } from "@/lib/game";
 import { addEvent, loadHousehold, requireMembership, userToday } from "@/lib/household";
 import { HttpError, readJson, str, withUser } from "@/lib/state";
 
@@ -20,7 +20,7 @@ export const POST = withUser(async (user, request) => {
       AND on_day = ${today} AND split_part(detail, '|', 1) = ${friendId}`;
   const catName = friend.cat_name ?? "Mochi";
   if (!already) {
-    await sql`UPDATE profiles SET happiness = LEAST(100, happiness + ${PLAYDATE_HAPPINESS}) WHERE user_id IN (${user.id}, ${friendId})`;
+    await sql`UPDATE profiles SET happiness = LEAST(100, happiness + ${PLAYDATE_HAPPINESS}), xp = xp + ${XP_PLAYDATE} WHERE user_id IN (${user.id}, ${friendId})`;
     await addEvent(sql, householdId, user.id, "playdate", today, `${friendId}|${catName}`);
   }
   return {

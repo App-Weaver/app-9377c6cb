@@ -119,7 +119,7 @@ export function parseChoreSuggestions(output: string): { reply: string; suggesti
     const difficulty = DIFFICULTY_WORDS[rawDifficulty.toLowerCase().split(/\s/)[0]] ?? 2;
     const schedule = rawSchedule.toLowerCase();
     const day = WEEKDAY_NAMES.findIndex((d) => new RegExp(`\\b${d}`).test(schedule));
-    const recurrence = day >= 0 ? "weekly" : /daily|every ?day/.test(schedule) ? "daily" : "once";
+    const recurrence = day >= 0 ? "weekly" : /daily|every ?day/.test(schedule) ? "daily" : /week/.test(schedule) ? "weekly" : "once";
     suggestions.push({ title, difficulty, recurrence, weekday: day >= 0 ? day : null });
   }
   return { reply: replyLines.join("\n").trim(), suggestions };

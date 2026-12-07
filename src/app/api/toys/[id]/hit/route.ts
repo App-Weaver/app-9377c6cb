@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { CONSUMABLES, TOY_MAX_HEALTH, toyHitDamage, toyHitHappiness } from "@/lib/game";
+import { CONSUMABLES, TOY_MAX_HEALTH, XP_PLAY, toyHitDamage, toyHitHappiness } from "@/lib/game";
 import { HttpError, isUuid, withUser } from "@/lib/state";
 
 /** The cat bats a toy: it loses health and disappears once worn out. */
@@ -19,7 +19,7 @@ export const POST = withUser(async (user, _request, params) => {
   if (!toy) return { hit: false };
   const item = CONSUMABLES.find((c) => c.id === toy.item_id);
   const happiness = item ? toyHitHappiness(item) : 0;
-  await sql`UPDATE profiles SET happiness = LEAST(100, happiness + ${happiness}) WHERE user_id = ${user.id}`;
+  await sql`UPDATE profiles SET happiness = LEAST(100, happiness + ${happiness}), xp = xp + ${XP_PLAY} WHERE user_id = ${user.id}`;
   if (toy.health <= 0) await sql`DELETE FROM habitat_toys WHERE id = ${id} AND user_id = ${user.id}`;
   return { hit: true, health: toy.health, destroyed: toy.health <= 0 };
 });

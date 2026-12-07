@@ -11,7 +11,7 @@ type Sql = Awaited<ReturnType<typeof db>>;
 export const MAX_HOUSEHOLD_MEMBERS = 8;
 export const MAX_HOUSEHOLD_CHORES = 100;
 
-type ChoreRow = {
+export type ChoreRow = {
   id: string; title: string; difficulty: number; points: number; recurrence: Recurrence; weekday: number | null;
   assignee: string | null; created_by: string; completed_at: string | null; last_completed_on: string | null; completed_by: string | null;
 };

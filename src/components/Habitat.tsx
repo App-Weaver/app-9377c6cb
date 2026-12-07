@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { ACHIEVEMENTS, CONSUMABLES, DECORATIONS, GOLDEN_BOWL, FIXTURE_MAX_Y, FLOORS, WALLPAPERS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, type AppState, type FixtureId, type Pos } from "@/lib/game";
+import { ACHIEVEMENTS, CONSUMABLES, DECORATIONS, GOLDEN_BOWL, FIXTURE_MAX_Y, FLOORS, WALLPAPERS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, TOY_MAX_HEALTH, TRICKS, levelInfo, type AppState, type TrickId, type FixtureId, type Pos } from "@/lib/game";
 import CatBed from "./CatBed";
 import CatSprite, { type CatPose } from "./CatSprite";
 import DecorIcon from "./DecorIcon";
@@ -13,7 +13,10 @@ import { sfx, startPurr as startPurrSound, stopPurr } from "./sound";
 import type { Actions } from "./PurrApp";
 
 export type FriendCat = { name: string; coat: string; accessory: string; owner: string };
-export type HabitatEvent = { type: "celebrate" | "purr" | "eat" | "play"; emoji?: string } | { type: "playdate"; friend: FriendCat };
+export type HabitatEvent =
+  | { type: "celebrate" | "purr" | "eat" | "play"; emoji?: string }
+  | { type: "playdate"; friend: FriendCat }
+  | { type: "levelup"; level: number; text: string };
 
 const PLAYDATE_MS = 45_000;
 
@@ -86,6 +89,8 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   /** A housemate's cat visiting for a playdate. */
   const [friend, setFriend] = useState<{ cat: FriendCat; x: number; facing: "left" | "right"; until: number; hop: boolean } | null>(null);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [levelUp, setLevelUp] = useState<{ n: number; text: string } | null>(null);
+  const lvl = levelInfo(p.xp ?? 0);
   const [name, setName] = useState(p.catName);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busyUntil = useRef(0);
@@ -378,6 +383,21 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     [currentX, float, schedule, wander],
   );
 
+  useEffect(() => {
+    if (!levelUp) return;
+    const t = setTimeout(() => setLevelUp(null), 2400);
+    return () => clearTimeout(t);
+  }, [levelUp]);
+
+  const TRICK_MS: Record<TrickId, number> = { highfive: 1800, loaf: 4000, backflip: 1250, twirl: 1300 };
+  function doTrick(id: TrickId) {
+    const t = TRICKS.find((x) => x.id === id);
+    if (!t || lvl.level < t.level) return;
+    wakeUp();
+    react(id, TRICK_MS[id], { emoji: id === "loaf" ? "💤" : t.emoji });
+    if (id !== "loaf") sfx.meow();
+  }
+
   // Sounds: purring while purring, the bell collar jingling while moving, and the odd meow.
   useEffect(() => {
     if (pose !== "purr") return;
@@ -413,6 +433,11 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           react("play", 2200, { emoji: "🪙" });
           setTimeout(() => float("💖", 2), 500);
         } else if (e.type === "purr") react("purr", 1800, { emoji: "💬" });
+        else if (e.type === "levelup") {
+          react("jump", 1400, { emoji: "⭐" });
+          setTimeout(() => float("✨", 3), 300);
+          setLevelUp({ n: Date.now(), text: e.text });
+        }
       },
     }),
     [react, float, wakeUp],
@@ -737,6 +762,12 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
 
         <DecorLayer decor={state.decor} sceneRef={sceneRef} actions={actions} />
 
+        {levelUp && (
+          <div key={levelUp.n} role="status" className="level-up-burst pointer-events-none absolute left-1/2 top-[28%] z-30 whitespace-nowrap rounded-full bg-violet-600 px-4 py-1.5 text-sm font-extrabold text-white shadow-lg">
+            ⭐ {levelUp.text}
+          </div>
+        )}
+
         {/* trophy shelf: one trophy per earned badge */}
         <div className="absolute left-1/2 top-[7%] z-[3] -translate-x-1/2">
           <button
@@ -860,7 +891,9 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
           <div className="cat-flip relative" style={{ transform: facing === "right" ? "scaleX(-1)" : undefined }}>
             {pose === "sleep" && <CatBed part="back" />}
             <span className="relative z-[1] block">
-              <CatSprite coat={p.coat} accessory={p.accessory} pose={pose} mood={mood} size={150} />
+              <span className="cat-grow block" style={{ transform: `scale(${lvl.stage.scale})` }}>
+                <CatSprite coat={p.coat} accessory={p.accessory} pose={pose} mood={mood} size={150} stage={lvl.stage.id} />
+              </span>
             </span>
             {pose === "sleep" && <CatBed part="front" />}
             {hug && pose === "kick" && <span aria-hidden className="toy-hugged absolute z-[2] text-3xl leading-none" style={{ left: "58%", bottom: 4 }}>{hug.emoji}</span>}
@@ -890,6 +923,36 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {f.emoji}
           </span>
         ))}
+      </div>
+
+      <div className="card p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-extrabold">
+            ⭐ Level {lvl.level} <span className="font-semibold text-orange-900/60">· {lvl.stage.name}</span>
+          </p>
+          <span className="text-xs text-orange-900/60">{lvl.toNext > 0 ? `${lvl.toNext} XP to level ${lvl.level + 1}` : "Max level!"}</span>
+        </div>
+        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-violet-100" role="progressbar" aria-label="Experience" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(lvl.progress * 100)}>
+          <div className="xp-fill h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-500" style={{ width: `${lvl.progress * 100}%` }} />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Tricks">
+          {TRICKS.map((t) => {
+            const unlocked = lvl.level >= t.level;
+            return (
+              <button
+                key={`${t.id}-${unlocked}`}
+                onClick={() => doTrick(t.id)}
+                disabled={!unlocked}
+                title={unlocked ? `Ask ${p.catName} to do a ${t.name.toLowerCase()}` : `Unlocks at level ${t.level}`}
+                className={`trick-btn flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-bold ring-1 ${unlocked ? "trick-unlocked bg-violet-50 text-violet-800 ring-violet-200 hover:bg-violet-100" : "cursor-not-allowed bg-gray-50 text-gray-400 ring-gray-200"}`}
+              >
+                <span aria-hidden className={unlocked ? "" : "grayscale"}>{unlocked ? t.emoji : "🔒"}</span> {t.name}
+                {!unlocked && <span className="font-semibold">· Lv {t.level}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-[11px] text-orange-900/50">Chores, meals and play earn XP. {p.catName} grows up at levels 3 and 6.</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2">

@@ -1,6 +1,6 @@
 import { ACCESSORIES, COATS } from "@/lib/game";
 
-export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom" | "angry" | "run" | "jump" | "kick";
+export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom" | "angry" | "run" | "jump" | "kick" | "highfive" | "loaf" | "backflip" | "twirl";
 
 type Props = {
   coat: string;
@@ -8,23 +8,27 @@ type Props = {
   pose: CatPose;
   mood: "thriving" | "content" | "hungry" | "sad" | "sick";
   size?: number;
+  /** Growth stage: kittens have a bigger head and eyes, adults a fuller cheek ruff. */
+  stage?: "kitten" | "young" | "adult";
 };
 
-export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: Props) {
+export default function CatSprite({ coat, accessory, pose, mood, size = 160, stage = "adult" }: Props) {
   const c = COATS.find((x) => x.id === coat) ?? COATS[0];
   const acc = ACCESSORIES.find((a) => a.id === accessory)?.id ?? "none";
-  const eyesClosed = pose === "sleep" || pose === "purr" || pose === "eat";
+  const loaf = pose === "loaf";
+  const kitten = stage === "kitten";
+  const eyesClosed = pose === "sleep" || pose === "purr" || pose === "eat" || loaf;
   const sad = mood === "sad" || mood === "sick" || mood === "hungry";
-  const lying = pose === "sleep" || pose === "kick";
+  const lying = pose === "sleep" || pose === "kick" || loaf;
   const angry = pose === "angry";
-  const sitting = pose === "sit" || pose === "groom" || pose === "eat" || pose === "purr";
+  const sitting = pose === "sit" || pose === "groom" || pose === "eat" || pose === "purr" || pose === "highfive";
 
   return (
     <svg
       viewBox="0 0 200 160"
       width={size}
       height={size * 0.8}
-      className={`pose-${pose} overflow-visible`}
+      className={`pose-${pose} stage-${stage} overflow-visible`}
       aria-hidden="true"
     >
       <ellipse cx="100" cy="150" rx={lying ? 62 : 52} ry="7" fill="#000" opacity="0.12" />
@@ -33,9 +37,9 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
           {/* tail */}
           <path
             className="cat-tail"
-            d={lying ? "M150 128 C 175 130, 185 120, 178 106" : angry ? "M146 108 C 160 84, 158 56, 162 40" : "M146 112 C 172 104, 180 80, 168 62"}
+            d={loaf ? "M154 132 C 166 150, 128 154, 98 148" : lying ? "M150 128 C 175 130, 185 120, 178 106" : angry ? "M146 108 C 160 84, 158 56, 162 40" : "M146 112 C 172 104, 180 80, 168 62"}
             stroke={c.dark}
-            strokeWidth={angry ? 18 : 11}
+            strokeWidth={angry ? 18 : kitten ? 9 : stage === "adult" ? 12 : 11}
             fill="none"
             strokeLinecap="round"
           />
@@ -88,12 +92,37 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
           {!lying && (
             <>
               <rect className="leg-a" x="80" y="116" width="13" height="32" rx="6" fill={c.dark} />
-              <rect className="leg-b" x="94" y="116" width="13" height="32" rx="6" fill={c.body} />
+              {pose === "highfive" ? (
+                <g className="paw-up">
+                  <rect x="94" y="112" width="13" height="34" rx="6" fill={c.body} />
+                  <ellipse cx="100.5" cy="144" rx="9" ry="7" fill={c.belly} />
+                  <g fill="#f9a8b8">
+                    <circle cx="100.5" cy="145" r="3" />
+                    <circle cx="95" cy="139.5" r="1.8" />
+                    <circle cx="100.5" cy="138" r="1.8" />
+                    <circle cx="106" cy="139.5" r="1.8" />
+                  </g>
+                </g>
+              ) : (
+                <rect className="leg-b" x="94" y="116" width="13" height="32" rx="6" fill={c.body} />
+              )}
             </>
+          )}
+          {loaf && (
+            <g fill={c.belly}>
+              <ellipse cx="84" cy="146" rx="9" ry="4.5" />
+              <ellipse cx="100" cy="147" rx="9" ry="4.5" />
+            </g>
           )}
           {acc === "bandana" && <path d="M58 92 L 96 92 L 78 112 Z" fill="#3b82f6" />}
           {/* head */}
-          <g className="cat-head" transform={lying ? "translate(-6 28)" : undefined}>
+          <g className="cat-head" transform={[loaf ? "translate(2 22)" : lying ? "translate(-6 28)" : "", kitten ? "translate(84 70) scale(1.14) translate(-84 -70)" : ""].join(" ").trim() || undefined}>
+            {stage === "adult" && (
+              <g fill={c.body}>
+                <path d="M46 70 l -8 6 l 9 2 l -6 6 l 10 0 z" />
+                <path d="M122 70 l 8 6 l -9 2 l 6 6 l -10 0 z" />
+              </g>
+            )}
             <g transform={angry ? "rotate(-38 62 46)" : undefined}>
               <path d="M48 52 L 54 20 L 72 42 Z" fill={c.id === "siamese" ? c.dark : c.body} />
               <path d="M54 46 L 57 30 L 66 42 Z" fill="#f9a8b8" />
@@ -129,8 +158,8 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
               </g>
             ) : (
               <g className="blink">
-                <ellipse cx="69" cy="64" rx="6.5" ry="8" fill="#2b2222" />
-                <ellipse cx="99" cy="64" rx="6.5" ry="8" fill="#2b2222" />
+                <ellipse cx="69" cy="64" rx={kitten ? 7.5 : 6.5} ry={kitten ? 9.5 : 8} fill="#2b2222" />
+                <ellipse cx="99" cy="64" rx={kitten ? 7.5 : 6.5} ry={kitten ? 9.5 : 8} fill="#2b2222" />
                 <circle cx="71" cy="61" r="2.2" fill="#fff" />
                 <circle cx="101" cy="61" r="2.2" fill="#fff" />
               </g>

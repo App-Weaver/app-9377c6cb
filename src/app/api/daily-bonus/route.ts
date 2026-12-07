@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { db } from "@/lib/db";
+import { maybeSweepReminders } from "@/lib/push";
 import { DAILY_LOGIN_BONUS } from "@/lib/game";
 import { readJson, str, withUser } from "@/lib/state";
 
@@ -7,6 +9,8 @@ import { readJson, str, withUser } from "@/lib/state";
  * saved first so the day boundary matches the user's local midnight.
  */
 export const POST = withUser(async (user, request) => {
+  // Piggyback on app traffic for more timely reminders than the daily cron alone.
+  after(maybeSweepReminders);
   const body = await readJson(request).catch(() => ({}) as Record<string, unknown>);
   const sql = await db();
   if (typeof body.timezone === "string" && body.timezone) {

@@ -380,6 +380,8 @@ export type Profile = {
   bowl: string | null;
   layout: Layout;
   choreSort: ChoreSort;
+  /** Experience points; the cat's level and growth stage come from this. */
+  xp: number;
 };
 
 export type HabitatToy = { id: string; itemId: string; health: number };
@@ -427,3 +429,63 @@ export type Household = {
   members: HouseholdMember[]; chores: HouseholdChore[]; feed: HouseholdEvent[];
   bonusToday: boolean; playedToday: string[];
 };
+
+// Cat levels: chores (their coin value), feeding and play all earn XP.
+export const XP_FEED = 5;
+export const XP_PLAY = 3;
+export const XP_PLAYDATE = 5;
+export const MAX_LEVEL = 10;
+
+/** Total XP needed to reach a level: 0, 50, 150, 300, 500, 750, ... */
+export const xpForLevel = (level: number) => 25 * level * (level - 1);
+
+export type CatStage = "kitten" | "young" | "adult";
+export const CAT_STAGES: { id: CatStage; name: string; from: number; scale: number }[] = [
+  { id: "kitten", name: "Kitten", from: 1, scale: 0.74 },
+  { id: "young", name: "Young cat", from: 3, scale: 0.88 },
+  { id: "adult", name: "Adult cat", from: 6, scale: 1 },
+];
+
+export type TrickId = "highfive" | "loaf" | "backflip" | "twirl";
+export const TRICKS: { id: TrickId; name: string; level: number; emoji: string }[] = [
+  { id: "highfive", name: "High-five", level: 2, emoji: "🖐️" },
+  { id: "loaf", name: "Sleepy loaf", level: 4, emoji: "🍞" },
+  { id: "backflip", name: "Backflip", level: 6, emoji: "🤸" },
+  { id: "twirl", name: "Twirl", level: 8, emoji: "💫" },
+];
+
+export function levelInfo(xp: number) {
+  const total = Math.max(0, Math.floor(xp));
+  let level = 1;
+  while (level < MAX_LEVEL && total >= xpForLevel(level + 1)) level++;
+  const stage = [...CAT_STAGES].reverse().find((s) => level >= s.from) ?? CAT_STAGES[0];
+  const floor = xpForLevel(level);
+  const next = level < MAX_LEVEL ? xpForLevel(level + 1) : null;
+  return {
+    level,
+    xp: total,
+    stage,
+    progress: next === null ? 1 : (total - floor) / (next - floor),
+    toNext: next === null ? 0 : next - total,
+    tricks: TRICKS.filter((t) => level >= t.level),
+  };
+}
+
+// Push reminders (sent while the app is closed).
+export type ReminderSettings = {
+  enabled: boolean;
+  hungry: boolean;
+  weekly: boolean;
+  household: boolean;
+  quietStart: number;
+  quietEnd: number;
+  dailyLimit: number;
+};
+export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = { enabled: false, hungry: true, weekly: true, household: true, quietStart: 22, quietEnd: 8, dailyLimit: 2 };
+export const MAX_DAILY_REMINDERS = 5;
+
+/** True when the hour (0-23) falls inside quiet hours, which may wrap past midnight. */
+export function inQuietHours(hour: number, start: number, end: number) {
+  if (start === end) return false;
+  return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+}

@@ -30,6 +30,7 @@ export const POST = withUser(async (user, _request, params) => {
     )
     UPDATE profiles
     SET coins = coins + (SELECT points FROM c),
+        xp = xp + (SELECT points FROM c),
         happiness = LEAST(100, happiness + 2 + (SELECT points FROM c) / 10.0),
         last_chore_at = now()
     WHERE user_id = ${user.id} AND EXISTS (SELECT 1 FROM c)
@@ -97,7 +98,8 @@ export const DELETE = withUser(async (user, _request, params) => {
       )
     )
     UPDATE profiles
-    SET coins = GREATEST(0, coins - (SELECT points FROM c))
+    SET coins = GREATEST(0, coins - (SELECT points FROM c)),
+        xp = GREATEST(0, xp - (SELECT points FROM c))
     WHERE user_id = ${user.id} AND EXISTS (SELECT 1 FROM c)
     RETURNING 1`;
   if (undone.length === 0) {

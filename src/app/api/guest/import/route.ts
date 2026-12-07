@@ -125,6 +125,7 @@ function parseGuest(raw: unknown) {
     lastBonusOn: day(p.lastBonusOn),
     lastHungryAt: ts(p.lastHungryAt),
     stacksFinished: Math.round(num(p.stacksFinished, 0, 10_000, 0)),
+    xp: Math.round(num(p.xp, 0, 1_000_000, 0)),
   };
   return { profile, parentRows, childRows, completions, inventory, owned, toys, decor, toysTried };
 }
@@ -165,7 +166,7 @@ export const POST = withUser(async (user, request) => {
     sql`
       UPDATE profiles SET cat_name = ${p.catName}, coins = ${p.coins}, health = ${p.health}, happiness = ${p.happiness},
         fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, wallpaper = ${p.wallpaper}, floor = ${p.floor}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb, chore_sort = ${JSON.stringify(p.choreSort)}::jsonb,
-        last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt}, last_hungry_at = ${p.lastHungryAt}, stacks_finished = ${p.stacksFinished},
+        last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt}, last_hungry_at = ${p.lastHungryAt}, stacks_finished = ${p.stacksFinished}, xp = ${p.xp},
         last_login_bonus_on = GREATEST(last_login_bonus_on, ${p.lastBonusOn}::date)
       WHERE user_id = ${user.id}`,
     choreInsert(g.parentRows),
