@@ -1,7 +1,7 @@
 // Guest mode: the whole game runs in the browser and is saved in localStorage.
 // It mirrors the server Route Handlers so the UI can stay the same.
 import {
-  ACCESSORIES, COATS, CONSUMABLES, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale, canBuyNow,
+  ACCESSORIES, COATS, CONSUMABLES, DAILY_LOGIN_BONUS, DECORATIONS, FREE_COSMETICS, MAX_HABITAT_TOYS, MAX_PLACED_DECOR, clampDecorScale, canBuyNow,
   FIXTURES, SUBTASK_POINTS, TOY_HIT_DAMAGE, TOY_MAX_HEALTH, clamp, clampFixture, decayMeters, normalizeLayout,
   pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence,
@@ -46,6 +46,7 @@ export type GuestData = {
     lastDecayAt: number;
     lastChoreAt: number | null;
     lastPetAt: number | null;
+    lastBonusOn?: string | null;
     createdAt: number;
   };
   chores: GuestChore[];
@@ -309,6 +310,18 @@ type Handler = (data: GuestData, body: Body, id: string) => Record<string, unkno
 
 const routes: { method: string; pattern: RegExp; run: Handler }[] = [
   { method: "GET", pattern: /^\/api\/state$/, run: () => null },
+  {
+    method: "POST",
+    pattern: /^\/api\/daily-bonus$/,
+    run: (data) => {
+      const on = today();
+      const last = data.profile.lastBonusOn;
+      if (last && last >= on) return { bonus: 0 };
+      data.profile.lastBonusOn = on;
+      data.profile.coins += DAILY_LOGIN_BONUS;
+      return { bonus: DAILY_LOGIN_BONUS };
+    },
+  },
   {
     method: "PATCH",
     pattern: /^\/api\/profile$/,

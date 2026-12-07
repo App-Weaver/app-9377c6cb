@@ -117,6 +117,7 @@ function parseGuest(raw: unknown) {
     choreSort: normalizeChoreSort(p.choreSort),
     lastDecayAt: ts(p.lastDecayAt) ?? new Date().toISOString(),
     lastChoreAt: ts(p.lastChoreAt),
+    lastBonusOn: day(p.lastBonusOn),
   };
   return { profile, parentRows, childRows, completions, inventory, owned, toys, decor };
 }
@@ -157,7 +158,8 @@ export const POST = withUser(async (user, request) => {
     sql`
       UPDATE profiles SET cat_name = ${p.catName}, coins = ${p.coins}, health = ${p.health}, happiness = ${p.happiness},
         fullness = ${p.fullness}, coat = ${p.coat}, accessory = ${p.accessory}, bowl_item = ${p.bowl}, layout = ${JSON.stringify(p.layout)}::jsonb, chore_sort = ${JSON.stringify(p.choreSort)}::jsonb,
-        last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt}
+        last_decay_at = ${p.lastDecayAt}, last_chore_at = ${p.lastChoreAt},
+        last_login_bonus_on = GREATEST(last_login_bonus_on, ${p.lastBonusOn}::date)
       WHERE user_id = ${user.id}`,
     choreInsert(g.parentRows),
     choreInsert(g.childRows),

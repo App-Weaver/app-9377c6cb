@@ -8,6 +8,8 @@ export const DIFFICULTIES = [
 ] as const;
 
 export const SUBTASK_POINTS = 2;
+/** Coins for opening the app once per (local) day. */
+export const DAILY_LOGIN_BONUS = 5;
 
 export const PRIORITIES = [
   { level: 1, label: "Low" },

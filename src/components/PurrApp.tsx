@@ -83,42 +83,49 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
     [toast],
   );
 
+  // Collects the once-a-day login bonus (a no-op if already collected today). Also syncs the
+  // user's timezone so the day, and daily chores, reset at local midnight.
+  const claimDailyBonus = useCallback(async () => {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const res = await api<{ bonus?: number }>("/api/daily-bonus", "POST", { timezone });
+    if (!res.ok) return;
+    if (res.state) setState(res.state);
+    if (res.bonus) toast(`Daily login bonus: +${res.bonus} coins! See you tomorrow for more.`, "success");
+  }, [toast]);
+
   // After signing in: a brand-new account takes over the guest progress from this browser;
   // an existing account keeps its own data and the browser copy is discarded.
+  // The daily bonus is claimed afterwards so it lands on top of the imported coins.
   useEffect(() => {
-    if (guest || guestImportStarted) return;
-    const data = readGuestData();
-    if (!data) return;
-    guestImportStarted = true;
-    if (localStorage.getItem(GUEST_INTENT_KEY) === "signin") {
-      clearGuestData();
-      return;
+    const data = guest || guestImportStarted ? null : readGuestData();
+    if (!guest && guestImportStarted) return;
+    if (!data || localStorage.getItem(GUEST_INTENT_KEY) === "signin") {
+      if (data) clearGuestData();
+      const t = setTimeout(() => void claimDailyBonus(), 0);
+      return () => clearTimeout(t);
     }
-    void api<{ imported: boolean }>("/api/guest/import", "POST", { data }).then((res) => {
+    guestImportStarted = true;
+    void api<{ imported: boolean }>("/api/guest/import", "POST", { data }).then(async (res) => {
       guestImportStarted = false;
       if (!res.ok && res.status === 0) return;
       clearGuestData();
-      if (!res.ok) return;
-      if (res.state) setState(res.state);
-      if (res.imported) toast("Your cat and all your progress moved into your new account!", "success");
-    });
-  }, [guest, toast]);
-
-  // Sync the user's timezone so daily chores reset at local midnight.
-  useEffect(() => {
-    if (guest) return;
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (tz && tz !== initial.profile.timezone) void api("/api/profile", "PATCH", { timezone: tz }).then((r) => r.ok && r.state && setState(r.state));
-  }, [guest, initial.profile.timezone]);
-
-  // Periodically refresh meters (decay is computed on the server).
-  useEffect(() => {
-    const t = setInterval(async () => {
-      const res = await api("/api/state");
       if (res.ok && res.state) setState(res.state);
-    }, 5 * 60 * 1000);
-    return () => clearInterval(t);
-  }, []);
+      if (res.ok && res.imported) toast("Your cat and all your progress moved into your new account!", "success");
+      await claimDailyBonus();
+    });
+  }, [guest, toast, claimDailyBonus]);
+
+  // Periodically refresh meters (decay is computed on the server) and pick up the next day's
+  // bonus if the app stays open past midnight or comes back from the background.
+  useEffect(() => {
+    const t = setInterval(() => void claimDailyBonus(), 5 * 60 * 1000);
+    const onVisible = () => document.visibilityState === "visible" && void claimDailyBonus();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [claimDailyBonus]);
 
   // Opt-in, pet-themed local reminders.
   useEffect(() => {

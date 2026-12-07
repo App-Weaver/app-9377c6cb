@@ -114,4 +114,8 @@ export const migrations = [
     id: "007_decor_scale",
     statements: [`ALTER TABLE habitat_decor ADD COLUMN IF NOT EXISTS scale real NOT NULL DEFAULT 1 CHECK (scale BETWEEN 0.4 AND 2.5)`],
   },
+  {
+    id: "008_daily_login_bonus",
+    statements: [`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS last_login_bonus_on date`],
+  },
 ];
