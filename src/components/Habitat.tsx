@@ -270,23 +270,100 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
     [react, float],
   );
 
-  // Tap = purr, swipe across = roll over.
-  const pointer = useRef<{ x: number; y: number; t: number } | null>(null);
-  function onCatPointerDown(e: React.PointerEvent) {
-    pointer.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+  // Rub back and forth = purr, quick poke = angry hiss, one long swipe = roll over.
+  const gesture = useRef<{
+    id: number; x0: number; t0: number; lastX: number; dir: number; seg: number;
+    path: number; reversals: number; purring: boolean; nextHeart: number;
+  } | null>(null);
+
+  function holdStill() {
+    const here = currentX();
+    if (timer.current) clearTimeout(timer.current);
+    eatingRef.current = false;
+    setDuration(0);
+    setX(here);
+    xRef.current = here;
+    setProp(null);
+    setPose("sit");
+    busyUntil.current = Date.now() + 60_000;
   }
-  function onCatPointerUp(e: React.PointerEvent) {
-    const s = pointer.current;
-    pointer.current = null;
-    if (!s) return;
-    const dx = e.clientX - s.x;
-    if (Math.abs(dx) > 35) {
-      react("roll", 1700, { emoji: "✨" });
-    } else {
-      react("purr", 2000, { emoji: "💕" });
-    }
+
+  function startPurr() {
+    setPose("purr");
+    float("💕");
     void pet();
   }
+
+  function hiss(pokeX: number) {
+    const scene = sceneRef.current?.getBoundingClientRect();
+    const here = currentX();
+    const pokePct = scene ? ((pokeX - scene.left) / scene.width) * 100 : here;
+    const away = pokePct <= here ? here + 18 : here - 18;
+    setFacing(away > here ? "left" : "right");
+    setPose("angry");
+    float("💢", 2);
+    busyUntil.current = Date.now() + 2600;
+    schedule(() => walkTo(away, () => { setPose("sit"); schedule(wander, 1400); }, 30), 1100);
+  }
+
+  function onCatPointerDown(e: React.PointerEvent) {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    gesture.current = {
+      id: e.pointerId, x0: e.clientX, t0: Date.now(), lastX: e.clientX, dir: 0, seg: 0,
+      path: 0, reversals: 0, purring: false, nextHeart: 0,
+    };
+    holdStill();
+  }
+
+  function onCatPointerMove(e: React.PointerEvent) {
+    const g = gesture.current;
+    if (!g || g.id !== e.pointerId) return;
+    const step = e.clientX - g.lastX;
+    g.lastX = e.clientX;
+    if (step === 0) return;
+    const dir = Math.sign(step);
+    g.path += Math.abs(step);
+    if (dir === g.dir) {
+      g.seg += Math.abs(step);
+    } else {
+      if (g.dir !== 0 && g.seg >= 8) g.reversals += 1;
+      g.dir = dir;
+      g.seg = Math.abs(step);
+    }
+    if (!g.purring && g.reversals >= 2 && g.path >= 90) {
+      g.purring = true;
+      g.nextHeart = g.path + 160;
+      startPurr();
+    } else if (g.purring && g.path >= g.nextHeart) {
+      g.nextHeart = g.path + 160;
+      float("💕", 1);
+    }
+  }
+
+  function onCatPointerUp(e: React.PointerEvent) {
+    const g = gesture.current;
+    gesture.current = null;
+    if (!g || g.id !== e.pointerId) return;
+    const dx = e.clientX - g.x0;
+    const elapsed = Date.now() - g.t0;
+    if (g.purring) {
+      react("purr", 1800);
+    } else if (Math.abs(dx) > 35 && g.reversals === 0) {
+      react("roll", 1700, { emoji: "✨" });
+    } else if (g.path < 12 && elapsed < 350) {
+      hiss(e.clientX);
+    } else {
+      react("sit", 900, { emoji: "❔" });
+    }
+  }
+
+  function onCatPointerCancel() {
+    if (!gesture.current) return;
+    const purring = gesture.current.purring;
+    gesture.current = null;
+    react(purring ? "purr" : "sit", purring ? 1200 : 600);
+  }
+
   async function pet() {
     const res = await actions.call("/api/cat/pet", "POST");
     if (res?.rewarded) actions.toast(`${p.catName} purrs happily. +1 happiness`);
@@ -448,12 +525,14 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         <div
           ref={catRef}
           className="cat-root absolute bottom-[10%] z-10 -translate-x-1/2 cursor-pointer"
-          style={{ left: `${x}%`, transitionDuration: `${duration}ms` }}
+          style={{ left: `${x}%`, transitionDuration: `${duration}ms`, touchAction: "none" }}
           onPointerDown={onCatPointerDown}
+          onPointerMove={onCatPointerMove}
           onPointerUp={onCatPointerUp}
+          onPointerCancel={onCatPointerCancel}
           role="button"
           tabIndex={0}
-          aria-label={`Pet ${p.catName}`}
+          aria-label={`Rub ${p.catName}`}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); react("purr", 2000, { emoji: "💕" }); void pet(); } }}
         >
           <div className="cat-flip relative" style={{ transform: facing === "right" ? "scaleX(-1)" : undefined }}>
@@ -461,6 +540,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {prop && <span className="absolute bottom-0 left-[-6px] text-3xl" style={{ transform: facing === "right" ? "scaleX(-1)" : undefined }}>{prop}</span>}
           </div>
           {pose === "sleep" && <span className="zzz absolute -top-2 right-6 text-lg font-black text-violet-500">z</span>}
+          {pose === "angry" && <span className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-rose-500 px-2 py-0.5 text-xs font-black text-white shadow">Hsss!</span>}
           {pose === "purr" && <span className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-xs font-bold text-orange-900 shadow">purrr…</span>}
         </div>
 
@@ -469,7 +549,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
             {f.emoji}
           </span>
         ))}
-        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Tap to pet · swipe to roll over · tap a toy to toss it</p>
+        <p className="absolute bottom-2 right-3 text-[11px] font-semibold text-orange-950/50">Rub back and forth to pet · don’t poke · swipe to roll over · tap a toy to toss it</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2">

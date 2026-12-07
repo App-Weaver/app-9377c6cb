@@ -26,7 +26,7 @@ function GuestActions() {
 
 const features = [
   { icon: "✅", title: "Chores → coins", body: "Add daily, weekly, or one-off chores, set the difficulty, and swipe to complete. Bigger tasks earn bigger rewards." },
-  { icon: "🐱", title: "A cat that feels alive", body: "Your cat wanders, naps, grooms and purrs when you tap it. Keep its health, happiness and hunger topped up." },
+  { icon: "🐱", title: "A cat that feels alive", body: "Your cat wanders, naps, grooms and purrs when you rub it (but hisses if you poke it). Keep its health, happiness and hunger topped up." },
   { icon: "🧠", title: "AI that gets you started", body: "Overwhelmed? Ask your cat to break a big chore into tiny steps, or for a quick pep talk." },
   { icon: "🛍️", title: "Treats, toys & style", body: "Spend coins on food, toys, coats and accessories. Skip chores for days and your cat gets sad." },
 ];

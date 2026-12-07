@@ -114,6 +114,12 @@ body {
 .pose-purr .cat-body-bob {
   animation: purr 0.12s linear infinite;
 }
+.pose-angry .cat-body-bob {
+  animation: hiss 0.09s linear infinite;
+}
+.pose-angry .cat-tail {
+  animation: none;
+}
 .pose-roll .cat-spin {
   animation: roll 1.6s ease-in-out;
 }
@@ -160,6 +166,10 @@ body {
   0% { transform: translateX(-0.6px); }
   50% { transform: translateX(0.6px); }
   100% { transform: translateX(-0.6px); }
+}
+@keyframes hiss {
+  0%, 100% { transform: translateX(-1.6px); }
+  50% { transform: translateX(1.6px); }
 }
 @keyframes roll {
   0% { transform: rotate(0); }

@@ -1,6 +1,6 @@
 import { ACCESSORIES, COATS } from "@/lib/game";
 
-export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom";
+export type CatPose = "idle" | "walk" | "sit" | "sleep" | "purr" | "roll" | "eat" | "play" | "groom" | "angry";
 
 type Props = {
   coat: string;
@@ -16,6 +16,7 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
   const eyesClosed = pose === "sleep" || pose === "purr" || pose === "eat";
   const sad = mood === "sad" || mood === "sick" || mood === "hungry";
   const lying = pose === "sleep";
+  const angry = pose === "angry";
   const sitting = pose === "sit" || pose === "groom" || pose === "eat" || pose === "purr";
 
   return (
@@ -32,9 +33,9 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
           {/* tail */}
           <path
             className="cat-tail"
-            d={lying ? "M150 128 C 175 130, 185 120, 178 106" : "M146 112 C 172 104, 180 80, 168 62"}
+            d={lying ? "M150 128 C 175 130, 185 120, 178 106" : angry ? "M146 108 C 160 84, 158 56, 162 40" : "M146 112 C 172 104, 180 80, 168 62"}
             stroke={c.dark}
-            strokeWidth="11"
+            strokeWidth={angry ? 18 : 11}
             fill="none"
             strokeLinecap="round"
           />
@@ -73,6 +74,9 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
               <ellipse cx="104" cy={lying ? 118 : 104} rx="10" ry="8" fill="#3a3a46" />
             </g>
           )}
+          {angry && (
+            <path d="M92 90 l 6 -9 l 6 9 l 6 -9 l 6 9 l 6 -9 l 6 9 l 6 -9 l 6 9" stroke={c.dark} strokeWidth="3" fill="none" strokeLinejoin="round" />
+          )}
           {/* front legs */}
           {!lying && (
             <>
@@ -83,10 +87,14 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
           {acc === "bandana" && <path d="M58 92 L 96 92 L 78 112 Z" fill="#3b82f6" />}
           {/* head */}
           <g className="cat-head" transform={lying ? "translate(-6 28)" : undefined}>
-            <path d="M48 52 L 54 20 L 72 42 Z" fill={c.id === "siamese" ? c.dark : c.body} />
-            <path d="M104 42 L 116 18 L 120 52 Z" fill={c.id === "siamese" ? c.dark : c.body} />
-            <path d="M54 46 L 57 30 L 66 42 Z" fill="#f9a8b8" />
-            <path d="M108 42 L 115 28 L 116 48 Z" fill="#f9a8b8" />
+            <g transform={angry ? "rotate(-38 62 46)" : undefined}>
+              <path d="M48 52 L 54 20 L 72 42 Z" fill={c.id === "siamese" ? c.dark : c.body} />
+              <path d="M54 46 L 57 30 L 66 42 Z" fill="#f9a8b8" />
+            </g>
+            <g transform={angry ? "rotate(38 110 46)" : undefined}>
+              <path d="M104 42 L 116 18 L 120 52 Z" fill={c.id === "siamese" ? c.dark : c.body} />
+              <path d="M108 42 L 115 28 L 116 48 Z" fill="#f9a8b8" />
+            </g>
             <ellipse cx="84" cy="66" rx="40" ry="34" fill={c.body} />
             {c.id === "siamese" && <ellipse cx="84" cy="76" rx="22" ry="18" fill={c.dark} opacity="0.85" />}
             {c.id === "calico" && <ellipse cx="104" cy="54" rx="14" ry="12" fill="#e07a3a" />}
@@ -98,7 +106,16 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
               </g>
             )}
             {/* eyes */}
-            {eyesClosed ? (
+            {angry ? (
+              <g>
+                <ellipse cx="69" cy="66" rx="6.5" ry="4" fill="#2b2222" />
+                <ellipse cx="99" cy="66" rx="6.5" ry="4" fill="#2b2222" />
+                <g stroke="#2b2222" strokeWidth="3.5" strokeLinecap="round">
+                  <path d="M58 54 l 18 7" />
+                  <path d="M110 54 l -18 7" />
+                </g>
+              </g>
+            ) : eyesClosed ? (
               <g stroke="#2b2222" strokeWidth="3" fill="none" strokeLinecap="round">
                 <path d="M62 66 q 7 6 14 0" />
                 <path d="M92 66 q 7 6 14 0" />
@@ -111,7 +128,7 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
                 <circle cx="101" cy="61" r="2.2" fill="#fff" />
               </g>
             )}
-            {sad && !eyesClosed && (
+            {sad && !eyesClosed && !angry && (
               <g stroke="#2b2222" strokeWidth="2.5" strokeLinecap="round">
                 <path d="M60 52 l 14 4" />
                 <path d="M108 52 l -14 4" />
@@ -119,6 +136,12 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
             )}
             {/* nose & mouth */}
             <path d="M80 76 h8 l -4 5 z" fill="#f4728a" />
+            {angry ? (
+              <g>
+                <path d="M74 86 q 10 -6 20 0 q -10 12 -20 0 z" fill="#5b1d2a" />
+                <path d="M77 86 l 2.5 5 l 2.5 -5.5 z M91 86 l -2.5 5 l -2.5 -5.5 z" fill="#fff" />
+              </g>
+            ) : (
             <path
               d={sad ? "M76 88 q 8 -5 16 0" : "M84 81 q -4 6 -9 3 M84 81 q 4 6 9 3"}
               stroke="#2b2222"
@@ -126,6 +149,7 @@ export default function CatSprite({ coat, accessory, pose, mood, size = 160 }: P
               fill="none"
               strokeLinecap="round"
             />
+            )}
             {(pose === "purr" || mood === "thriving") && (
               <g fill="#f9a8b8" opacity="0.7">
                 <ellipse cx="60" cy="78" rx="6" ry="3.5" />
