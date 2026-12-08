@@ -53,6 +53,15 @@ export function isSeasonOpen(season: Season, now: Date = new Date()) {
 
 export const canBuyNow = (item: { season?: Season }, now?: Date) => !item.season || isSeasonOpen(item.season, now);
 
+/** Free food can be claimed from the store once per this window. */
+export const FREE_FOOD_USED = "You've already claimed today's free food. Check back once the timer runs out!";
+export const FREE_FOOD_COOLDOWN_MS = 24 * 3_600_000;
+
+/** Milliseconds until the free food can be claimed again (0 = available now). */
+export function freeFoodWait(freeFoodAt: string | null, now = Date.now()) {
+  return freeFoodAt ? Math.min(FREE_FOOD_COOLDOWN_MS, Math.max(0, new Date(freeFoodAt).getTime() + FREE_FOOD_COOLDOWN_MS - now)) : 0;
+}
+
 export type ConsumableEffect = { fullness?: number; happiness?: number; health?: number };
 
 export type Consumable = {
@@ -70,6 +79,7 @@ export type Consumable = {
 };
 
 export const CONSUMABLES: Consumable[] = [
+  { id: "scraps", kind: "food", name: "Kitchen Scraps", emoji: "🍗", price: 0, description: "A free little snack, once a day.", effect: { fullness: 10 } },
   { id: "kibble", kind: "food", name: "Crunchy Kibble", emoji: "🥣", price: 10, description: "A simple, filling bowl.", effect: { fullness: 20 } },
   { id: "tuna", kind: "food", name: "Tuna Can", emoji: "🐟", price: 25, description: "Fishy and delicious.", effect: { fullness: 40, happiness: 5 } },
   { id: "salmon", kind: "food", name: "Salmon Feast", emoji: "🍣", price: 50, description: "A gourmet meal fit for royalty.", effect: { fullness: 70, happiness: 10, health: 5 } },
@@ -312,12 +322,11 @@ export function clamp(n: number, min = 0, max = 100) {
 export type Meters = { health: number; happiness: number; fullness: number };
 
 /**
- * Applies time-based decay. Fullness drops steadily, so a full cat gets hungry
- * in about 9 hours; happiness drops faster once no chore has been completed for
+ * Applies time-based decay. Fullness drops a steady 1 point per hour; happiness drops faster once no chore has been completed for
  * more than a day; health slowly wears down and drops quickly while the cat is
  * starving or sad, so care items are needed to keep it up.
  */
-export const FULLNESS_DECAY_PER_HOUR = 4.5;
+export const FULLNESS_DECAY_PER_HOUR = 1;
 export function decayMeters(m: Meters, hoursElapsed: number, hoursSinceLastChore: number): Meters {
   const h = Math.max(0, Math.min(hoursElapsed, 24 * 14));
   const fullRate = FULLNESS_DECAY_PER_HOUR;
@@ -384,6 +393,8 @@ export type Profile = {
   choreSort: ChoreSort;
   /** Experience points; the cat's level and growth stage come from this. */
   xp: number;
+  /** When the free daily food was last claimed (ISO), if ever. */
+  freeFoodAt: string | null;
 };
 
 export type HabitatToy = { id: string; itemId: string; health: number };

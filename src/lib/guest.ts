@@ -5,7 +5,7 @@ import {
   FIXTURES, SUBTASK_POINTS, TOY_MAX_HEALTH, findCosmetic, toyHitDamage, clamp, clampFixture, decayMeters, normalizeLayout,
   pointsForDifficulty, toyHitHappiness, normalizeChoreSort, CHORE_CATEGORIES, type ChoreCategory, type FixtureId, type Pos,
   type AppState, type Chore, type Recurrence, ACHIEVEMENTS, HUNGRY_BELOW, earnedAchievements, wellFedDays, type AchievementStats,
-  type HistoryData, XP_FEED, XP_PLAY,
+  type HistoryData, XP_FEED, XP_PLAY, FREE_FOOD_USED, freeFoodWait,
 } from "./game";
 
 export const GUEST_STORAGE_KEY = "purr-guest-v1";
@@ -53,6 +53,7 @@ export type GuestData = {
     lastHungryAt?: number | null;
     stacksFinished?: number;
     xp?: number;
+    freeFoodAt?: number | null;
     /** Per-day lowest and latest fullness, for the history chart. */
     meterDays?: Record<string, { min: number; last: number }>;
     createdAt: number;
@@ -261,6 +262,7 @@ export function toAppState(data: GuestData): AppState {
       layout: normalizeLayout(p.layout),
       choreSort: normalizeChoreSort(p.choreSort),
       xp: Math.max(0, Math.round(p.xp ?? 0)),
+      freeFoodAt: p.freeFoodAt ? new Date(p.freeFoodAt).toISOString() : null,
     },
     chores,
     inventory: Object.fromEntries(Object.entries(data.inventory).filter(([, q]) => q > 0)),
@@ -542,6 +544,10 @@ const routes: { method: string; pattern: RegExp; run: Handler }[] = [
       const SEASON_OVER = "Christmas items were only available until December 31.";
       if (consumable) {
         if (!canBuyNow(consumable)) throw new GuestError(400, SEASON_OVER);
+        if (consumable.price === 0) {
+          if (freeFoodWait(p.freeFoodAt ? new Date(p.freeFoodAt).toISOString() : null) > 0) throw new GuestError(429, FREE_FOOD_USED);
+          p.freeFoodAt = Date.now();
+        }
         pay(consumable.price);
         data.inventory[itemId] = (data.inventory[itemId] ?? 0) + 1;
         return { purchased: itemId };

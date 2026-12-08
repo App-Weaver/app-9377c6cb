@@ -268,4 +268,8 @@ export const migrations = [
         ON CONFLICT DO NOTHING`,
     ],
   },
+  {
+    id: "014_free_food",
+    statements: [`ALTER TABLE profiles ADD COLUMN IF NOT EXISTS free_food_at timestamptz`],
+  },
 ];

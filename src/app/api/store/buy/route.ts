@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { CONSUMABLES, DECORATIONS, MAX_PLACED_DECOR, canBuyNow, findCosmetic } from "@/lib/game";
+import { CONSUMABLES, DECORATIONS, FREE_FOOD_COOLDOWN_MS, FREE_FOOD_USED, MAX_PLACED_DECOR, canBuyNow, findCosmetic } from "@/lib/game";
 import { HttpError, str, withUser, readJson } from "@/lib/state";
 
 const SEASON_OVER = "Christmas items were only available until December 31.";
@@ -12,6 +12,21 @@ export const POST = withUser(async (user, request) => {
   const consumable = CONSUMABLES.find((c) => c.id === itemId);
   if (consumable) {
     if (!canBuyNow(consumable)) throw new HttpError(400, SEASON_OVER);
+    if (consumable.price === 0) {
+      const claimed = await sql`
+        WITH claim AS (
+          UPDATE profiles SET free_food_at = now()
+          WHERE user_id = ${user.id}
+            AND (free_food_at IS NULL OR free_food_at <= now() - make_interval(secs => ${FREE_FOOD_COOLDOWN_MS / 1000}))
+          RETURNING 1
+        )
+        INSERT INTO inventory (user_id, item_id, quantity)
+        SELECT ${user.id}, ${itemId}, 1 FROM claim
+        ON CONFLICT (user_id, item_id) DO UPDATE SET quantity = inventory.quantity + 1
+        RETURNING quantity`;
+      if (claimed.length === 0) throw new HttpError(429, FREE_FOOD_USED);
+      return { purchased: itemId };
+    }
     const rows = await sql`
       WITH paid AS (
         UPDATE profiles SET coins = coins - ${consumable.price}

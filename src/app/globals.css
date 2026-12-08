@@ -506,3 +506,9 @@ body {
 .meter-dip { display: inline-block; animation: meterDip 700ms ease-out; }
 @keyframes meterDip { 0% { transform: translateY(0); color: #e11d48; } 35% { transform: translateY(2px); color: #e11d48; } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .meter-dip { animation: none; } }
+
+/* Free daily food: a soft glow while it can be claimed, a gentle pop when the timer appears. */
+.free-ready { animation: freeGlow 2.4s ease-in-out infinite; }
+@keyframes freeGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35); } 50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); } }
+.free-wait { animation: popMenu 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) { .free-ready, .free-wait { animation: none; } }

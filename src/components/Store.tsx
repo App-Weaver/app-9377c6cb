@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ACCESSORIES, COATS, achievementForReward, CONSUMABLES, DECORATIONS, FLOORS, FREE_COSMETICS, WALLPAPERS, toyLifetime, type Accessory, type AppState, type Consumable, type Decoration, type Surface } from "@/lib/game";
+import { useEffect, useState } from "react";
+import { ACCESSORIES, COATS, achievementForReward, CONSUMABLES, DECORATIONS, FLOORS, FREE_COSMETICS, freeFoodWait, WALLPAPERS, toyLifetime, type Accessory, type AppState, type Consumable, type Decoration, type Surface } from "@/lib/game";
 import { sfx } from "./sound";
 import { useChristmas } from "./christmas";
 import DecorIcon from "./DecorIcon";
@@ -13,6 +13,12 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
   const coins = state.profile.coins;
   const christmas = useChristmas();
   const owns = (id: string) => FREE_COSMETICS.includes(id) || state.owned.includes(id);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const freeWait = freeFoodWait(state.profile.freeFoodAt, now);
 
   async function buy(itemId: string, name: string) {
     setBusy(itemId);
@@ -22,6 +28,8 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
     sfx.register();
     if (itemId.startsWith("decor:")) {
       actions.toast(res.placed ? `${name} is in your habitat. Drag it anywhere!` : `Bought ${name}! It's in storage until you make room.`, "success");
+    } else if (CONSUMABLES.find((c) => c.id === itemId)?.price === 0) {
+      actions.toast(`Got your free ${name}! Feed it from the habitat.`, "success");
     } else actions.toast(`Bought ${name}!`, "success");
   }
 
@@ -132,8 +140,9 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
   );
 
   function consumableCard(c: Consumable) {
+    const free = c.price === 0;
     return (
-      <div key={c.id} className="card flex flex-col p-3">
+      <div key={c.id} className={`card flex flex-col p-3 ${free ? "ring-2 ring-emerald-200" : ""}`}>
         <div className="text-3xl">{c.emoji}</div>
         <p className="mt-1 font-extrabold leading-tight">{c.name}</p>
         <p className="text-xs text-orange-900/60">{c.description}</p>
@@ -151,9 +160,21 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
         </p>
         <div className="mt-auto flex items-center justify-between pt-2">
           <span className="text-xs text-orange-900/50">Owned: {state.inventory[c.id] ?? 0}</span>
-          <button className="btn-primary px-3 py-1.5" disabled={coins < c.price || busy === c.id} onClick={() => buy(c.id, c.name)}>
-            🪙 {c.price}
-          </button>
+          {free ? (
+            freeWait > 0 ? (
+              <span key="wait" className="free-wait rounded-xl bg-emerald-50 px-2 py-1.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200" title="Free food can be claimed once every 24 hours">
+                ⏳ {waitLabel(freeWait)}
+              </span>
+            ) : (
+              <button key="claim" className="btn free-ready bg-emerald-500 px-3 py-1.5 text-white hover:bg-emerald-600" disabled={busy === c.id} onClick={() => buy(c.id, c.name)}>
+                Free
+              </button>
+            )
+          ) : (
+            <button className="btn-primary px-3 py-1.5" disabled={coins < c.price || busy === c.id} onClick={() => buy(c.id, c.name)}>
+              🪙 {c.price}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -206,6 +227,12 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
       </div>
     );
   }
+}
+
+function waitLabel(ms: number) {
+  const mins = Math.max(1, Math.floor(ms / 60_000));
+  const h = Math.floor(mins / 60);
+  return h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`;
 }
 
 function CosmeticButton(p: { id: string; price: number; owned: boolean; equipped: boolean; coins: number; busy: boolean; onBuy: () => void; onEquip: () => void; labels?: [string, string]; exclusive?: boolean }) {
