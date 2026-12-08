@@ -622,9 +622,25 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   } | null>(null);
   const suppressToyClick = useRef(false);
 
+  /** Stops a wand drag whose toy is gone (played to pieces mid-drag) so the cat doesn't keep leaping at nothing. */
+  function abandonWand() {
+    const d = wandDrag.current;
+    if (!d) return;
+    wandDrag.current = null;
+    if (d.tick) clearInterval(d.tick);
+    setWand(null);
+    busyUntil.current = 0;
+    setDuration(0);
+    setPose("sit");
+    schedule(wanderRef.current, 1200);
+  }
+
+  useEffect(() => () => { if (wandDrag.current?.tick) clearInterval(wandDrag.current.tick); }, []);
+
   function chaseLure() {
     const d = wandDrag.current;
     if (!d?.moved) return;
+    if (!toysRef.current.some((t) => t.id === d.toyId)) return abandonWand();
     busyUntil.current = Date.now() + 60_000;
     if (timer.current) clearTimeout(timer.current);
     eatingRef.current = false;
@@ -685,6 +701,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
   function onWandUp(e: React.PointerEvent) {
     const d = wandDrag.current;
     if (!d || d.id !== e.pointerId) return;
+    if (d.moved && !toysRef.current.some((t) => t.id === d.toyId)) return abandonWand();
     wandDrag.current = null;
     if (d.tick) clearInterval(d.tick);
     if (!d.moved) return;
@@ -816,6 +833,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
               onPointerMove={isWand ? onWandMove : undefined}
               onPointerUp={isWand ? onWandUp : undefined}
               onPointerCancel={isWand ? onWandUp : undefined}
+              onLostPointerCapture={isWand ? onWandUp : undefined}
               className={`${isWand ? `toy-wand ${held ? "toy-held" : ""}` : "toy"} absolute bottom-[9%] z-[6] -translate-x-1/2 ${hug?.toyId === t.id ? "pointer-events-none opacity-0" : ""}`}
               style={{ left: `${held ? held.x : toyPos[t.id] ?? defaultToyX(t.id)}%`, bottom: held ? `${held.y}%` : undefined }}
               aria-label={`${item?.name ?? "Toy"}, ${t.health}% left. ${isWand ? "Drag it around for your cat to chase, or tap to toss it." : "Tap to toss it."}`}
