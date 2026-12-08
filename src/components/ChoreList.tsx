@@ -125,7 +125,8 @@ export default function ChoreList({ state, actions }: Props) {
   return (
     <HouseholdCtx.Provider value={{ household: state.household ?? null, chores: state.chores }}>
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 space-y-3 p-4 pb-2">
+      {/* An open form can be taller than a phone screen, so it scrolls here instead of running under the tab bar. */}
+      <div className={`space-y-3 p-4 pb-2 ${adding || editing || quick ? "min-h-0 shrink overflow-y-auto overscroll-contain" : "shrink-0"}`} data-chore-form-area>
         <div className="card flex items-center gap-3 p-3">
           <div className="flex-1">
             <p className="text-xs font-bold uppercase tracking-wide text-orange-900/50">Today</p>
