@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { CHORE_CATEGORIES, type ChoreCategory } from "@/lib/game";
 import { HttpError, str, withUser, readJson } from "@/lib/state";
+import { resolveTimezone } from "@/lib/timezone";
 
 export const PATCH = withUser(async (user, request) => {
   const body = await readJson(request);
@@ -19,9 +20,8 @@ export const PATCH = withUser(async (user, request) => {
       WHERE user_id = ${user.id}`;
   }
   if (body.timezone !== undefined) {
-    const tz = str(body.timezone, 64, "Timezone");
-    const [valid] = await sql`SELECT 1 FROM pg_timezone_names WHERE name = ${tz}`;
-    if (!valid) throw new HttpError(400, "Unknown timezone.");
+    const tz = await resolveTimezone(sql, str(body.timezone, 64, "Timezone"));
+    if (!tz) throw new HttpError(400, "Unknown timezone.");
     await sql`UPDATE profiles SET timezone = ${tz} WHERE user_id = ${user.id}`;
   }
   return null;

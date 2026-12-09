@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { maybeSweepReminders } from "@/lib/push";
 import { DAILY_LOGIN_BONUS } from "@/lib/game";
 import { readJson, str, withUser } from "@/lib/state";
+import { resolveTimezone } from "@/lib/timezone";
 
 /**
  * Grants the daily login bonus once per day in the user's timezone. The browser's timezone is
@@ -14,11 +15,22 @@ export const POST = withUser(async (user, request) => {
   const body = await readJson(request).catch(() => ({}) as Record<string, unknown>);
   const sql = await db();
   if (typeof body.timezone === "string" && body.timezone) {
-    const tz = str(body.timezone, 64, "Timezone");
-    await sql`
-      UPDATE profiles SET timezone = ${tz}
-      WHERE user_id = ${user.id} AND timezone IS DISTINCT FROM ${tz}
-        AND EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = ${tz})`;
+    const tz = await resolveTimezone(sql, str(body.timezone, 64, "Timezone"));
+    // Dates saved while the zone was wrong can sit a day ahead of the local date; pull them back
+    // so today's bonus and daily chores aren't blocked by a day that hasn't started yet.
+    const [current] = (await sql`SELECT timezone FROM profiles WHERE user_id = ${user.id}`) as { timezone: string }[];
+    if (tz && current && current.timezone !== tz) {
+      await sql.transaction([
+        sql`
+          UPDATE profiles SET timezone = ${tz},
+            last_login_bonus_on = CASE WHEN last_login_bonus_on > (now() AT TIME ZONE ${tz})::date
+              THEN (now() AT TIME ZONE ${tz})::date - 1 ELSE last_login_bonus_on END
+          WHERE user_id = ${user.id}`,
+        sql`
+          UPDATE chores SET last_completed_on = (now() AT TIME ZONE ${tz})::date - 1
+          WHERE user_id = ${user.id} AND last_completed_on > (now() AT TIME ZONE ${tz})::date`,
+      ]);
+    }
   }
   const granted = await sql`
     WITH today AS (SELECT (now() AT TIME ZONE timezone)::date AS d FROM profiles WHERE user_id = ${user.id})

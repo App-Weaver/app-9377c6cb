@@ -226,6 +226,13 @@ body {
 .coin-pop {
   animation: coinPop 1.2s ease-out forwards;
 }
+@keyframes coinBump {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(245 158 11 / 0); }
+  35% { transform: scale(1.12); box-shadow: 0 0 0 4px rgb(245 158 11 / 0.35); }
+}
+.coin-bump {
+  animation: coinBump 0.6s ease-out 2;
+}
 
 /* instant feedback when a chore is checked off */
 @keyframes checkPop {

@@ -63,6 +63,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   const [notifyOn, setNotifyOn] = useState(false);
   const [dismissedReminder, setDismissedReminder] = useState(false);
   const toastId = useRef(0);
+  const [bonusPop, setBonusPop] = useState<{ id: number; amount: number } | null>(null);
   const stateRef = useRef(state);
   const habitatRef = useRef<HabitatHandle>(null);
   useEffect(() => {
@@ -114,7 +115,10 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
     const res = await api<{ bonus?: number }>("/api/daily-bonus", "POST", { timezone });
     if (!res.ok) return;
     if (res.state) setState(res.state);
-    if (res.bonus) toast(`Daily login bonus: +${res.bonus} coins! See you tomorrow for more.`, "success");
+    if (res.bonus) {
+      toast(`Daily login bonus: +${res.bonus} coins! See you tomorrow for more.`, "success");
+      setBonusPop({ id: Date.now(), amount: res.bonus });
+    }
   }, [toast]);
 
   // After signing in: a brand-new account takes over the guest progress from this browser;
@@ -232,7 +236,21 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
           <span className="text-lg font-black text-accent-dark">🐾 Purrductive</span>
         </div>
         <div className="flex items-center gap-2 text-sm font-bold">
-          <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800" title="Coins">🪙 {state.profile.coins}</span>
+          <span className="relative">
+            <span key={bonusPop?.id} className={`inline-block rounded-full bg-amber-100 px-3 py-1 text-amber-800 ${bonusPop ? "coin-bump" : ""}`} title="Coins">
+              🪙 {state.profile.coins}
+            </span>
+            {bonusPop && (
+              <span
+                key={`pop-${bonusPop.id}`}
+                aria-hidden
+                onAnimationEnd={() => setBonusPop((b) => (b?.id === bonusPop.id ? null : b))}
+                className="coin-pop pointer-events-none absolute -top-1 right-1 text-xs font-black text-amber-600"
+              >
+                +{bonusPop.amount}
+              </span>
+            )}
+          </span>
           <span className="hidden rounded-full bg-rose-100 px-3 py-1 text-rose-700 sm:inline" title="Daily streak">🔥 {state.profile.streak} day{state.profile.streak === 1 ? "" : "s"}</span>
           <button onClick={toggleSound} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={soundOn ? "Mute sounds" : "Turn sounds on"} aria-label={soundOn ? "Mute sounds" : "Turn sounds on"} aria-pressed={soundOn}>
             {soundOn ? "🔊" : "🔇"}
