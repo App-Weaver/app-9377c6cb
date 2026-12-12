@@ -587,7 +587,7 @@ export default function Habitat({ state, mood, actions, handle }: Props) {
         schedule(() => chaseToy(toyId), 600);
       }
     } else {
-      react("purr", 2200, { emoji: "✨" });
+      react("purr", 2200, { emoji: item.emoji });
       actions.toast(`${p.catName} enjoyed the ${item.name}!`, "success");
     }
   }

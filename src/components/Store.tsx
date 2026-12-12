@@ -142,8 +142,8 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
   function consumableCard(c: Consumable) {
     const free = c.price === 0;
     return (
-      <div key={c.id} className={`card flex flex-col p-3 ${free ? "ring-2 ring-emerald-200" : ""}`}>
-        <div className="text-3xl">{c.emoji}</div>
+      <div key={c.id} className={`group card flex flex-col p-3 ${free ? "ring-2 ring-emerald-200" : ""}`}>
+        <div className="w-fit text-3xl transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-110">{c.emoji}</div>
         <p className="mt-1 font-extrabold leading-tight">{c.name}</p>
         <p className="text-xs text-orange-900/60">{c.description}</p>
         {c.kind === "toy" && (

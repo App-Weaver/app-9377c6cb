@@ -81,8 +81,8 @@ export type Consumable = {
 export const CONSUMABLES: Consumable[] = [
   { id: "scraps", kind: "food", name: "Kitchen Scraps", emoji: "🍗", price: 0, description: "A free little snack, once a day.", effect: { fullness: 10 } },
   { id: "kibble", kind: "food", name: "Crunchy Kibble", emoji: "🥣", price: 10, description: "A simple, filling bowl.", effect: { fullness: 20 } },
-  { id: "tuna", kind: "food", name: "Tuna Can", emoji: "🐟", price: 25, description: "Fishy and delicious.", effect: { fullness: 40, happiness: 5 } },
-  { id: "salmon", kind: "food", name: "Salmon Feast", emoji: "🍣", price: 50, description: "A gourmet meal fit for royalty.", effect: { fullness: 70, happiness: 10, health: 5 } },
+  { id: "tuna", kind: "food", name: "Tuna Can", emoji: "🐟", price: 18, description: "Fishy and delicious.", effect: { fullness: 40, happiness: 5 } },
+  { id: "salmon", kind: "food", name: "Salmon Feast", emoji: "🍣", price: 35, description: "A gourmet meal fit for royalty.", effect: { fullness: 70, happiness: 10, health: 5 } },
   { id: "yarn", kind: "toy", name: "Yarn Ball", emoji: "🧶", price: 15, description: "Classic batting fun.", effect: { happiness: 12 } },
   { id: "crinkle", kind: "toy", name: "Crinkle Ball", emoji: "🎊", price: 20, description: "Crinkles loudly with every swat.", effect: { happiness: 16 }, sound: "crinkle" },
   { id: "feather", kind: "toy", name: "Feather Wand", emoji: "🪶", price: 30, description: "Drag it around and watch the pounces!", effect: { happiness: 25 }, toyStyle: "wand" },
@@ -93,8 +93,13 @@ export const CONSUMABLES: Consumable[] = [
   { id: "gingerbread", kind: "toy", name: "Gingerbread Chew", emoji: "🍪", price: 35, description: "A crunchy, festive chew toy.", effect: { happiness: 30 }, season: "christmas" },
   { id: "reindeer", kind: "toy", name: "Reindeer Plush", emoji: "🦌", price: 50, description: "Soft antlers, perfect for kicking.", effect: { happiness: 45 }, season: "christmas", toyStyle: "kicker" },
   { id: "giftbox", kind: "toy", name: "Surprise Gift Box", emoji: "🎁", price: 60, description: "Crinkly paper and a catnip surprise.", effect: { happiness: 55 }, season: "christmas", sound: "crinkle" },
-  { id: "vitamins", kind: "care", name: "Vitamin Treats", emoji: "💊", price: 40, description: "Keeps your cat healthy.", effect: { health: 25 } },
-  { id: "brush", kind: "care", name: "Grooming Session", emoji: "🪮", price: 35, description: "Shiny coat, happy cat.", effect: { health: 10, happiness: 15 } },
+  { id: "vitamins", kind: "care", name: "Vitamin Treats", emoji: "💊", price: 25, description: "Keeps your cat healthy.", effect: { health: 25 } },
+  { id: "brush", kind: "care", name: "Grooming Session", emoji: "🪮", price: 20, description: "Shiny coat, happy cat.", effect: { health: 10, happiness: 15 } },
+  { id: "dental", kind: "care", name: "Dental Chews", emoji: "🦷", price: 10, description: "Crunchy chews for clean teeth and fresh breath.", effect: { health: 8 } },
+  { id: "hairball", kind: "care", name: "Hairball Remedy", emoji: "🌿", price: 15, description: "A gentle malt paste that settles the tummy.", effect: { health: 12, happiness: 3 } },
+  { id: "massage", kind: "care", name: "Cozy Massage", emoji: "💆", price: 18, description: "Slow chin scratches and a back rub.", effect: { happiness: 15, health: 5 } },
+  { id: "heatpad", kind: "care", name: "Warm Nap Pad", emoji: "🛏️", price: 22, description: "A heated pad for a deep, restful snooze.", effect: { health: 10, happiness: 12 } },
+  { id: "spa", kind: "care", name: "Spa Day", emoji: "🛁", price: 45, description: "Bubbles, a blow-dry and a bow. Total pampering.", effect: { health: 30, happiness: 25 } },
 ];
 
 export type Coat = { id: string; name: string; price: number; body: string; dark: string; belly: string; stripes: boolean; season?: Season; exclusive?: boolean };
