@@ -14,7 +14,7 @@ import Habitat, { type HabitatEvent, type HabitatHandle } from "./Habitat";
 import HouseholdPanel from "./HouseholdPanel";
 import ProgressPanel from "./ProgressPanel";
 import ReminderMenu from "./ReminderMenu";
-import Store from "./Store";
+import Store, { STORE_TAB_EVENT } from "./Store";
 import { sfx, toggleSound, unlockAudio, useSoundOn } from "./sound";
 
 export type Tab = "todo" | "habitat" | "chat" | "store" | "progress" | "home";
@@ -182,6 +182,24 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   const bonusLeft = now ? msUntilLocalMidnight(now) : 0;
   const bonusLabel = `${Math.floor(bonusLeft / 3_600_000)}h ${Math.floor((bonusLeft % 3_600_000) / 60_000)}m`;
 
+  // Tapping the coin count shows when the next daily bonus arrives.
+  const [bonusTip, setBonusTip] = useState(false);
+  const coinRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!bonusTip) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !coinRef.current?.contains(e.target as Node)) setBonusTip(false);
+    };
+    const t = setTimeout(() => setBonusTip(false), 6000);
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [bonusTip]);
+
   // Opt-in, pet-themed local reminders.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser-only permission state after hydration
@@ -249,6 +267,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
             onClick={() => {
               setTab("store");
               setRightTab("store");
+              window.dispatchEvent(new CustomEvent(STORE_TAB_EVENT, { detail: "christmas" }));
             }}
             className="rounded-full bg-white/20 px-3 py-1 font-bold hover:bg-white/30"
           >
@@ -263,10 +282,48 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
           <span className="text-lg font-black text-accent-dark">🐾 Purrductive</span>
         </div>
         <div className="flex items-center gap-2 text-sm font-bold">
-          <span className="relative">
-            <span key={bonusPop?.id} className={`inline-block rounded-full bg-amber-100 px-3 py-1 text-amber-800 ${bonusPop ? "coin-bump" : ""}`} title="Coins">
+          <span ref={coinRef} className="relative">
+            <button
+              key={bonusPop?.id}
+              onClick={() => {
+                setNow(new Date());
+                setBonusTip((o) => !o);
+              }}
+              aria-expanded={bonusTip}
+              aria-controls="bonus-tip"
+              aria-label={`${state.profile.coins} coins. Show daily bonus timer`}
+              className={`inline-block rounded-full bg-amber-100 px-3 py-1 text-amber-800 transition hover:bg-amber-200 active:scale-95 ${bonusPop ? "coin-bump" : ""}`}
+            >
               🪙 {state.profile.coins}
-            </span>
+            </button>
+            {bonusTip && now && (
+              <span
+                id="bonus-tip"
+                role="status"
+                className="tip-in absolute left-1/2 top-full z-40 mt-2 w-52 -translate-x-1/2 rounded-2xl bg-white p-3 text-center text-xs font-semibold text-orange-900/80 shadow-lg ring-1 ring-orange-100"
+              >
+                <span aria-hidden className="absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 bg-white ring-1 ring-orange-100 [clip-path:polygon(0_0,100%_0,0_100%)]" />
+                {bonusClaimed ? (
+                  <>
+                    <span className="block text-sm font-black text-amber-700">🎁 Next bonus in {bonusLabel}</span>
+                    <span className="mt-0.5 block">+5 coins at midnight, your local time.</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="block text-sm font-black text-emerald-700">🎁 Today&apos;s +5 is ready</span>
+                    <button
+                      onClick={() => {
+                        setBonusTip(false);
+                        void claimDailyBonus(true);
+                      }}
+                      className="mt-2 rounded-full bg-emerald-600 px-3 py-1 font-bold text-white transition hover:bg-emerald-700 active:scale-95"
+                    >
+                      Collect
+                    </button>
+                  </>
+                )}
+              </span>
+            )}
             {bonusPop && (
               <span
                 key={`pop-${bonusPop.id}`}
@@ -278,26 +335,6 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
               </span>
             )}
           </span>
-          {now && (
-            bonusClaimed ? (
-              <span
-                key="bonus-wait"
-                className="pop-in hidden whitespace-nowrap rounded-full bg-orange-50 px-2.5 py-1 text-xs text-orange-900/70 min-[400px]:inline"
-                title="Daily bonus collected. The next one arrives at midnight, your local time."
-              >
-                🎁 {bonusLabel}
-              </span>
-            ) : (
-              <button
-                key="bonus-ready"
-                onClick={() => void claimDailyBonus(true)}
-                className="bonus-ready hidden rounded-full bg-emerald-100 px-2.5 py-1 text-xs text-emerald-800 transition hover:bg-emerald-200 active:scale-95 min-[400px]:inline"
-                title="Collect today's daily bonus"
-              >
-                🎁 +5
-              </button>
-            )
-          )}
           <span className="hidden rounded-full bg-rose-100 px-3 py-1 text-rose-700 sm:inline" title="Daily streak">🔥 {state.profile.streak} day{state.profile.streak === 1 ? "" : "s"}</span>
           <button onClick={toggleSound} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={soundOn ? "Mute sounds" : "Turn sounds on"} aria-label={soundOn ? "Mute sounds" : "Turn sounds on"} aria-pressed={soundOn}>
             {soundOn ? "🔊" : "🔇"}
@@ -378,7 +415,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
         </section>
 
         {/* Right column (desktop) / habitat + store (mobile) */}
-        <section className={`${tab === "habitat" || tab === "store" ? "flex" : "hidden"} min-h-0 flex-1 flex-col lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex`}>
+        <section className={`${tab === "habitat" || tab === "store" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex`}>
           <div className="hidden shrink-0 gap-1 p-3 pb-0 lg:flex">
             {(["habitat", "store"] as const).map((t) => (
               <button
