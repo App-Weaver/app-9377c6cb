@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getSessionUser, type SessionUser } from "@/lib/auth/server";
-import { ACHIEVEMENTS, HUNGRY_BELOW, decayMeters, earnedAchievements, normalizeChoreSort, normalizeLayout, wellFedDays, type AchievementStats, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
+import { ACHIEVEMENTS, HUNGRY_BELOW, decayMeters, earnedAchievements, localDateStr, normalizeChoreSort, normalizeLayout, wellFedDays, type AchievementStats, type AppState, type Chore, type HabitatToy, type Profile, type Recurrence } from "@/lib/game";
 
 type ProfileRow = {
   user_id: string;
@@ -25,6 +25,7 @@ type ProfileRow = {
   xp: number;
   last_hungry_at: string | null;
   free_food_at: string | null;
+  last_login_bonus_on: string | Date | null;
   created_at: string;
 };
 
@@ -175,6 +176,7 @@ export async function loadState(user: SessionUser): Promise<AppState> {
     choreSort: normalizeChoreSort(p.chore_sort),
     xp: Number(p.xp ?? 0),
     freeFoodAt: p.free_food_at ? new Date(p.free_food_at).toISOString() : null,
+    lastBonusOn: p.last_login_bonus_on instanceof Date ? localDateStr(p.last_login_bonus_on) : p.last_login_bonus_on ? String(p.last_login_bonus_on).slice(0, 10) : null,
   };
   const stats: AchievementStats = {
     streak: profile.streak,

@@ -263,6 +263,7 @@ export function toAppState(data: GuestData): AppState {
       choreSort: normalizeChoreSort(p.choreSort),
       xp: Math.max(0, Math.round(p.xp ?? 0)),
       freeFoodAt: p.freeFoodAt ? new Date(p.freeFoodAt).toISOString() : null,
+      lastBonusOn: p.lastBonusOn ?? null,
     },
     chores,
     inventory: Object.fromEntries(Object.entries(data.inventory).filter(([, q]) => q > 0)),

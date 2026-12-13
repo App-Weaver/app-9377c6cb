@@ -6,8 +6,8 @@ import { readJson, str, withUser } from "@/lib/state";
 import { resolveTimezone } from "@/lib/timezone";
 
 /**
- * Grants the daily login bonus once per day in the user's timezone. The browser's timezone is
- * saved first so the day boundary matches the user's local midnight.
+ * Grants the daily login bonus once per local day, resetting at the user's midnight. The day is the
+ * device's own date when it is plausible (within a day of UTC), else today in the saved timezone.
  */
 export const POST = withUser(async (user, request) => {
   // Piggyback on app traffic for more timely reminders than the daily cron alone.
@@ -32,8 +32,17 @@ export const POST = withUser(async (user, request) => {
       ]);
     }
   }
+  const localDay =
+    typeof body.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.today) && !Number.isNaN(Date.parse(`${body.today}T00:00:00Z`))
+      ? new Date(`${body.today}T00:00:00Z`).toISOString().slice(0, 10) === body.today
+        ? body.today
+        : null
+      : null;
   const granted = await sql`
-    WITH today AS (SELECT (now() AT TIME ZONE timezone)::date AS d FROM profiles WHERE user_id = ${user.id})
+    WITH today AS (
+      SELECT CASE WHEN ${localDay}::date BETWEEN (now() AT TIME ZONE 'UTC')::date - 1 AND (now() AT TIME ZONE 'UTC')::date + 1
+        THEN ${localDay}::date ELSE (now() AT TIME ZONE timezone)::date END AS d
+      FROM profiles WHERE user_id = ${user.id})
     UPDATE profiles
     SET coins = coins + ${DAILY_LOGIN_BONUS}, last_login_bonus_on = (SELECT d FROM today)
     WHERE user_id = ${user.id} AND (last_login_bonus_on IS NULL OR last_login_bonus_on < (SELECT d FROM today))

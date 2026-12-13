@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth/client";
-import { catMood, levelInfo, type AppState } from "@/lib/game";
+import { catMood, levelInfo, localDateStr, msUntilLocalMidnight, type AppState } from "@/lib/game";
 import { clearGuestData, GUEST_INTENT_KEY, readGuestData } from "@/lib/guest";
 import { api, setGuestMode } from "./api";
 import ChoreList from "./ChoreList";
@@ -110,10 +110,13 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
 
   // Collects the once-a-day login bonus (a no-op if already collected today). Also syncs the
   // user's timezone so the day, and daily chores, reset at local midnight.
-  const claimDailyBonus = useCallback(async () => {
+  const claimDailyBonus = useCallback(async (manual = false) => {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const res = await api<{ bonus?: number }>("/api/daily-bonus", "POST", { timezone });
-    if (!res.ok) return;
+    const res = await api<{ bonus?: number }>("/api/daily-bonus", "POST", { timezone, today: localDateStr() });
+    if (!res.ok) {
+      if (manual) toast(res.error, "error");
+      return;
+    }
     if (res.state) setState(res.state);
     if (res.bonus) {
       toast(`Daily login bonus: +${res.bonus} coins! See you tomorrow for more.`, "success");
@@ -143,17 +146,41 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
     });
   }, [guest, toast, claimDailyBonus]);
 
-  // Periodically refresh meters (decay is computed on the server) and pick up the next day's
-  // bonus if the app stays open past midnight or comes back from the background.
+  // Periodically refresh meters (decay is computed on the server), claim the next day's bonus
+  // right at local midnight while the app is open, and catch up when it returns from the background.
   useEffect(() => {
     const t = setInterval(() => void claimDailyBonus(), 5 * 60 * 1000);
+    let midnight: ReturnType<typeof setTimeout>;
+    const armMidnight = () => {
+      midnight = setTimeout(() => {
+        void claimDailyBonus();
+        armMidnight();
+      }, msUntilLocalMidnight() + 1000);
+    };
+    armMidnight();
     const onVisible = () => document.visibilityState === "visible" && void claimDailyBonus();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(t);
+      clearTimeout(midnight);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [claimDailyBonus]);
+
+  // Ticks once a minute for the countdown to the next daily bonus.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const first = setTimeout(tick, 0);
+    const t = setInterval(tick, 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [state.profile.lastBonusOn]);
+  const bonusClaimed = now !== null && (state.profile.lastBonusOn ?? "") >= localDateStr(now);
+  const bonusLeft = now ? msUntilLocalMidnight(now) : 0;
+  const bonusLabel = `${Math.floor(bonusLeft / 3_600_000)}h ${Math.floor((bonusLeft % 3_600_000) / 60_000)}m`;
 
   // Opt-in, pet-themed local reminders.
   useEffect(() => {
@@ -251,6 +278,26 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
               </span>
             )}
           </span>
+          {now && (
+            bonusClaimed ? (
+              <span
+                key="bonus-wait"
+                className="pop-in hidden whitespace-nowrap rounded-full bg-orange-50 px-2.5 py-1 text-xs text-orange-900/70 min-[400px]:inline"
+                title="Daily bonus collected. The next one arrives at midnight, your local time."
+              >
+                🎁 {bonusLabel}
+              </span>
+            ) : (
+              <button
+                key="bonus-ready"
+                onClick={() => void claimDailyBonus(true)}
+                className="bonus-ready hidden rounded-full bg-emerald-100 px-2.5 py-1 text-xs text-emerald-800 transition hover:bg-emerald-200 active:scale-95 min-[400px]:inline"
+                title="Collect today's daily bonus"
+              >
+                🎁 +5
+              </button>
+            )
+          )}
           <span className="hidden rounded-full bg-rose-100 px-3 py-1 text-rose-700 sm:inline" title="Daily streak">🔥 {state.profile.streak} day{state.profile.streak === 1 ? "" : "s"}</span>
           <button onClick={toggleSound} className="rounded-full bg-orange-50 px-2.5 py-1 hover:bg-orange-100" title={soundOn ? "Mute sounds" : "Turn sounds on"} aria-label={soundOn ? "Mute sounds" : "Turn sounds on"} aria-pressed={soundOn}>
             {soundOn ? "🔊" : "🔇"}

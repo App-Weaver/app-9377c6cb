@@ -11,6 +11,16 @@ export const SUBTASK_POINTS = 2;
 /** Coins for opening the app once per (local) day. */
 export const DAILY_LOGIN_BONUS = 5;
 
+/** A date as YYYY-MM-DD in the device's local time. */
+export function localDateStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Milliseconds until the next local midnight, when the daily bonus resets. */
+export function msUntilLocalMidnight(now = new Date()) {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime();
+}
+
 export const PRIORITIES = [
   { level: 1, label: "Low" },
   { level: 2, label: "Normal" },
@@ -400,6 +410,8 @@ export type Profile = {
   xp: number;
   /** When the free daily food was last claimed (ISO), if ever. */
   freeFoodAt: string | null;
+  /** Local date (YYYY-MM-DD) of the last daily login bonus, if ever. */
+  lastBonusOn: string | null;
 };
 
 export type HabitatToy = { id: string; itemId: string; health: number };
