@@ -2,12 +2,17 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getAuth } from "@/lib/auth/server";
 
 const LOGIN_PATH = "/auth/sign-in";
+const VERIFIER = "neon_auth_session_verifier";
+const isProtected = (pathname: string) => pathname === "/app" || pathname.startsWith("/app/");
 
 /**
- * Refreshes Neon Auth sessions and completes OAuth sign-in on /app. Signing in is optional:
- * visitors without a session play as guests, so the login redirect is skipped.
+ * Completes Neon Auth sign-in (exchanging the OAuth session verifier for a cookie) and refreshes
+ * sessions on /app. Signing in is optional there: visitors without a session play as guests, so
+ * the login redirect is skipped. Every other page stays public.
  */
 export default async function proxy(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+  if (!searchParams.has(VERIFIER) && !isProtected(pathname)) return NextResponse.next();
   let auth;
   try {
     auth = getAuth();
@@ -23,5 +28,7 @@ export default async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/app/:path*"],
+  matcher: [
+    "/((?!api/auth|_next/static|_next/image|favicon\\.ico|icon\\.png|apple-icon\\.png|manifest\\.webmanifest|sw\\.js|icons/|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|txt|xml|js|css|woff2?)$).*)",
+  ],
 };

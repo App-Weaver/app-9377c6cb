@@ -240,6 +240,13 @@ body {
 .tip-in {
   animation: tipIn 0.16s ease-out;
 }
+@keyframes updateIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.update-in {
+  animation: updateIn 0.25s ease-out;
+}
 .no-scrollbar {
   scrollbar-width: none;
 }

@@ -1,5 +1,8 @@
+import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
+import ServiceWorker from "@/components/ServiceWorker";
+import UpdateNotice from "@/components/UpdateNotice";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -10,6 +13,9 @@ const nunito = Nunito({
 export const metadata: Metadata = {
   title: "Purrductive — chores that care for your cat",
   description: "Turn household chores into coins, treats and toys for your animated virtual cat.",
+  applicationName: "Purrductive",
+  appleWebApp: { capable: true, title: "Purrductive", statusBarStyle: "default" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
@@ -22,7 +28,12 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${nunito.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <UpdateNotice />
+        <ServiceWorker />
+        <Analytics />
+      </body>
     </html>
   );
 }

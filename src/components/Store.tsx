@@ -33,8 +33,14 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
     { id: "room", label: "🖌️ Room" },
     { id: "style", label: "🎀 Style" },
   ];
-  const [active, setActive] = useState<StoreTab>(tabs[0].id);
+  // The Christmas tab appears after hydration, so until a tab is picked the first tab is selected.
+  const [picked, setActive] = useState<StoreTab | null>(null);
+  const active = picked && tabs.some((t) => t.id === picked) ? picked : tabs[0].id;
   const activeIndex = Math.max(0, tabs.findIndex((t) => t.id === active));
+  const activeIndexRef = useRef(activeIndex);
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  });
   const pager = useRef<HTMLDivElement>(null);
   const jumpTarget = useRef<number | null>(null);
   const tabRefs = useRef<Partial<Record<StoreTab, HTMLButtonElement | null>>>({});
@@ -73,10 +79,19 @@ export default function Store({ state, actions }: { state: AppState; actions: Ac
   useEffect(() => {
     tabRefs.current[active]?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: motion() });
   }, [active]);
+  // The pager has no width while the store is hidden, so line it up whenever its size or tabs change.
   useEffect(() => {
     const el = pager.current;
-    if (el) el.scrollTo({ left: activeIndex * el.clientWidth });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- realign only when the set of tabs changes
+    if (!el) return;
+    const align = () => {
+      if (!el.clientWidth) return;
+      jumpTarget.current = null;
+      el.scrollTo({ left: activeIndexRef.current * el.clientWidth });
+    };
+    align();
+    const ro = new ResizeObserver(align);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [christmas.open]);
   useEffect(() => {
     const open = (e: Event) => goTo(tabs.findIndex((t) => t.id === (e as CustomEvent<StoreTab>).detail), "auto");
