@@ -26,7 +26,8 @@ export const GUEST_AI_STATUS: AiStatus = { state: "signin", message: "Create a f
 let guestImportStarted = false;
 
 export type Actions = {
-  call: (path: string, method?: string, body?: unknown) => Promise<Record<string, unknown> | null>;
+  /** `coins` updates the coin count right away, before the server confirms it. */
+  call: (path: string, method?: string, body?: unknown, opts?: { coins?: number }) => Promise<Record<string, unknown> | null>;
   toast: (msg: string, tone?: "info" | "error" | "success") => void;
   catEvent: (e: HabitatEvent) => void;
   ai: AiStatus;
@@ -52,7 +53,17 @@ function reminderFor(state: AppState): string | null {
 export default function PurrApp({ initial, guest = false }: { initial: AppState; guest?: boolean }) {
   setGuestMode(guest);
   const router = useRouter();
-  const [state, setState] = useState<AppState>(initial);
+  const [state, setRawState] = useState<AppState>(initial);
+  // Coins shown before the server confirms them, kept on top of any state the server sends meanwhile.
+  const pendingCoins = useRef(0);
+  const setState = useCallback((s: AppState) => {
+    const extra = pendingCoins.current;
+    setRawState(extra ? { ...s, profile: { ...s.profile, coins: Math.max(0, s.profile.coins + extra) } } : s);
+  }, []);
+  const shiftCoins = useCallback((delta: number) => {
+    pendingCoins.current += delta;
+    setRawState((s) => ({ ...s, profile: { ...s.profile, coins: Math.max(0, s.profile.coins + delta) } }));
+  }, []);
   const [tab, setTab] = useState<Tab>("todo");
   const [leftTab, setLeftTab] = useState<LeftTab>("todo");
   const [rightTab, setRightTab] = useState<"habitat" | "store">("habitat");
@@ -85,9 +96,16 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
   const catEvent = useCallback((e: HabitatEvent) => habitatRef.current?.trigger(e), []);
 
   const call = useCallback(
-    async (path: string, method = "POST", body?: unknown) => {
+    async (path: string, method = "POST", body?: unknown, opts?: { coins?: number }) => {
+      const coins = opts?.coins ?? 0;
+      if (coins) {
+        shiftCoins(coins);
+        if (coins > 0) setBonusPop({ id: Date.now(), amount: coins });
+      }
       const res = await api(path, method, body);
+      if (coins) pendingCoins.current -= coins;
       if (!res.ok) {
+        if (coins) setRawState((s) => ({ ...s, profile: { ...s.profile, coins: Math.max(0, s.profile.coins - coins) } }));
         toast(res.error, "error");
         return null;
       }
@@ -105,7 +123,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
       }
       return res as Record<string, unknown>;
     },
-    [toast, catEvent],
+    [toast, catEvent, setState, shiftCoins],
   );
 
   // Collects the once-a-day login bonus (a no-op if already collected today). Also syncs the
@@ -122,7 +140,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
       toast(`Daily login bonus: +${res.bonus} coins! See you tomorrow for more.`, "success");
       setBonusPop({ id: Date.now(), amount: res.bonus });
     }
-  }, [toast]);
+  }, [toast, setState]);
 
   // After signing in: a brand-new account takes over the guest progress from this browser;
   // an existing account keeps its own data and the browser copy is discarded.
@@ -144,7 +162,7 @@ export default function PurrApp({ initial, guest = false }: { initial: AppState;
       if (res.ok && res.imported) toast("Your cat and all your progress moved into your new account!", "success");
       await claimDailyBonus();
     });
-  }, [guest, toast, claimDailyBonus]);
+  }, [guest, toast, claimDailyBonus, setState]);
 
   // Periodically refresh meters (decay is computed on the server), claim the next day's bonus
   // right at local midnight while the app is open, and catch up when it returns from the background.

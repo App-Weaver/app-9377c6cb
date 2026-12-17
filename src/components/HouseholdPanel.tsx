@@ -30,8 +30,8 @@ export default function HouseholdPanel({ actions, guest, onPlaydate }: { actions
     };
   }, [guest]);
 
-  async function run(path: string, method: string, body?: unknown) {
-    const res = await actions.call(path, method, body);
+  async function run(path: string, method: string, body?: unknown, opts?: { coins?: number }) {
+    const res = await actions.call(path, method, body, opts);
     if (res && "household" in res) setHousehold((res.household as Household | null) ?? null);
     return res;
   }
@@ -63,7 +63,7 @@ export default function HouseholdPanel({ actions, guest, onPlaydate }: { actions
   );
 }
 
-type Run = (path: string, method: string, body?: unknown) => Promise<Record<string, unknown> | null>;
+type Run = (path: string, method: string, body?: unknown, opts?: { coins?: number }) => Promise<Record<string, unknown> | null>;
 
 function Setup({ run }: { run: Run }) {
   const [name, setName] = useState("");
@@ -275,7 +275,7 @@ function ChoreRow({ c, h, nameOf, run, actions, step }: { c: HouseholdChore; h: 
     const next = !checked;
     setPending(next);
     if (next) setBurst((b) => b + 1);
-    const res = await run(`/api/household/chores/${c.id}/complete`, next ? "POST" : "DELETE");
+    const res = await run(`/api/household/chores/${c.id}/complete`, next ? "POST" : "DELETE", undefined, { coins: next ? c.points : -c.points });
     setPending(null);
     if (!res || !next) return;
     actions.catEvent({ type: "celebrate" });

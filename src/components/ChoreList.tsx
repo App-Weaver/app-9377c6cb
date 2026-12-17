@@ -70,18 +70,14 @@ export default function ChoreList({ state, actions }: Props) {
 
   async function toggle(chore: Chore) {
     if (chore.done) {
-      const res = await actions.call(`/api/chores/${chore.id}/complete`, "DELETE");
+      const res = await actions.call(`/api/chores/${chore.id}/complete`, "DELETE", undefined, { coins: -chore.points });
       if (res) actions.toast(`Unchecked “${chore.title}”. Coins returned.`);
       return;
     }
-    const res = await actions.call(`/api/chores/${chore.id}/complete`, "POST");
-    if (res) {
-      const earned = Number(res.earned ?? 0);
-      if (earned > 0) {
-        actions.toast(`+${earned} coins! ${state.profile.catName} is proud of you.`, "success");
-        actions.catEvent({ type: "celebrate" });
-      }
-    }
+    // Pay out on the tap; the server confirms (or corrects) the coins when it answers.
+    actions.toast(`+${chore.points} coins! ${state.profile.catName} is proud of you.`, "success");
+    actions.catEvent({ type: "celebrate" });
+    await actions.call(`/api/chores/${chore.id}/complete`, "POST", undefined, { coins: chore.points });
   }
 
   const rowProps = {
